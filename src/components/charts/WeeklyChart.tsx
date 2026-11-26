@@ -439,42 +439,42 @@ export function FitnessScore({ score }: FitnessScoreProps) {
       initial={{ opacity: 0, scale: 0.9 }}
       animate={{ opacity: 1, scale: 1 }}
       transition={{ duration: 0.5, delay: 0.1 }}
-      className="relative w-40 h-40 mx-auto"
+      className="flex flex-col items-center gap-4"
     >
-      <svg className="w-full h-full transform -rotate-90">
-        <circle
-          cx="80"
-          cy="80"
-          r="60"
-          fill="none"
-          stroke="var(--color-border-primary)"
-          strokeWidth="8"
-        />
-        <motion.circle
-          cx="80"
-          cy="80"
-          r="60"
-          fill="none"
-          stroke={scoreColor}
-          strokeWidth="8"
-          strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={circumference}
-          animate={{ strokeDashoffset: offset }}
-          transition={{ duration: 2, ease: 'easeOut', delay: 0.3 }}
-        />
-      </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <div className="text-center">
-          <p className="text-4xl font-bold text-text-primary" style={{ color: scoreColor }}>{score}</p>
-          <p className="text-xs text-text-muted uppercase tracking-wider mt-1">{scoreLabel}</p>
+      <div className="relative w-40 h-40">
+        <svg className="w-full h-full transform -rotate-90">
+          <circle
+            cx="80"
+            cy="80"
+            r="60"
+            fill="none"
+            stroke="var(--color-border-primary)"
+            strokeWidth="8"
+          />
+          <motion.circle
+            cx="80"
+            cy="80"
+            r="60"
+            fill="none"
+            stroke={scoreColor}
+            strokeWidth="8"
+            strokeLinecap="round"
+            strokeDasharray={circumference}
+            strokeDashoffset={circumference}
+            animate={{ strokeDashoffset: offset }}
+            transition={{ duration: 2, ease: 'easeOut', delay: 0.3 }}
+          />
+        </svg>
+        <div className="absolute inset-0 flex flex-col items-center justify-center">
+          <div className="text-center">
+            <p className="text-4xl font-bold text-text-primary" style={{ color: scoreColor }}>{score}</p>
+            <p className="text-xs text-text-muted uppercase tracking-wider mt-1">{scoreLabel}</p>
+          </div>
         </div>
       </div>
-      <div className="absolute bottom-0 left-1/2 -translate-x-1/2 translate-y-1/2 w-full max-w-xs">
-        <div className="bg-bg-card border border-border-primary rounded-xl p-3 text-center">
-          <p className="text-xs text-text-muted">Daily Fitness Score</p>
-          <p className="text-sm font-medium text-text-primary mt-1">Based on nutrition, training, recovery & lifestyle</p>
-        </div>
+      <div className="bg-bg-card border border-border-primary rounded-xl px-4 py-3 text-center shadow-lg w-full max-w-xs">
+        <p className="text-xs text-text-muted">Daily Fitness Score</p>
+        <p className="text-sm font-medium text-text-primary mt-1">Based on nutrition, training, recovery & lifestyle</p>
       </div>
     </motion.div>
   );
