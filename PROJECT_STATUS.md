@@ -1,0 +1,281 @@
+# FORGE - Project Status
+
+## Overview
+Premium personal fitness and body transformation application. Local-first architecture with zero cloud dependencies.
+
+## Completed Phases
+
+### Phase 1: Project Foundation ✅
+- [x] Next.js 15 (App Router) with React 19 & TypeScript
+- [x] Tailwind CSS v4 with custom design tokens
+- [x] SQLite database with Prisma ORM
+- [x] Project structure established
+
+### Phase 2: Dashboard & Complete UI Shell ✅
+- [x] Design system with custom color palette (dark graphite, green/blue/orange/red accents, purple for AI)
+- [x] Base UI components: Button, Input, Card, Badge
+- [x] Layout components: Sidebar, BottomNav, DashboardLayout
+- [x] Global styles with animations and transitions
+- [x] Route group `(dashboard)` with layout wrapper
+- [x] Root redirect to `/dashboard`
+
+### Phase 3: Complete UI Shell (All 9 Sections) ✅
+- [x] **Dashboard** - Premium dashboard with 15 features (daily nutrition, workout status, steps/water/sleep/weight, fitness score, weekly charts, recent activity, today's workout, quick actions)
+- [x] **Nutrition** - Meal timeline with 6 meal types, macro tracking, pending feature cards
+- [x] **Workouts** - Workout list with stats, filters, pending feature cards
+- [x] **Exercises** - Exercise library with 30 seeded exercises, category filter, search, pending features
+- [x] **Cardio** - Cardio sessions with distance, pace, HR tracking, pending features
+- [x] **Progress** - Body measurements, weight/body fat SVG charts, 3D body viz placeholder, measurement history table
+- [x] **Lifestyle** - Steps/water/sleep/HRV metrics, mini charts, habits, readiness/recovery/strain scores
+- [x] **Coach** - AI insights (5), recommendations (3), chat interface, pending features
+- [x] **Photos** - Progress photo grid, comparison view placeholder, pending features
+- [x] **Settings** - 7 sections (Profile, Units, Training, Notifications, Appearance, Data, Advanced) with forms
+- [x] Responsive navigation: desktop collapsible sidebar + mobile 3-row bottom nav
+- [x] All 9 routes return 200, navigation fully functional
+
+### Phase 4: Local Database & Persistence ✅
+- [x] **Extended Prisma Schema** - 22 models (User, Workout, WorkoutExercise, Exercise, ExerciseConfig, Meal, MealFood, Food, FoodCategory, Measurement, ProgressPhoto, CardioSession, StepsEntry, WaterEntry, SleepEntry, Habit, HabitCompletion, CreatineEntry, DailyCheckIn, SocialMeal, PersonalRecord, Settings, **FoodFavorite, Recipe, RecipeFood**) with full relations
+- [x] **Database Migration** - Applied successfully (20261125115508_phase3_schema + 20261126103000_nutrition_favorites_recipes)
+- [x] **Comprehensive Seed Data** - 8 food categories, **86 foods (including 40 Indian foods)**, 38 exercises, 4 workouts, 6 meals, 4 measurements, 5 cardio sessions, 14 days steps/water/sleep, 7 habits with completions, 14 days creatine, 14 days check-ins, 3 social meals, settings, **5 recipes, 12 food favorites**
+- [x] **Service Layer** - 12 service files with full CRUD operations (user, workout, exercise, nutrition, measurement, photo, lifestyle, cardio, record, settings, **food-favorites, recipes**, index)
+- [x] **RESTful API Routes** - 18 resource groups (workouts, exercises, meals, foods, food-categories, **food-favorites, recipes**, measurements, photos, cardio, steps, water, sleep, habits, creatine, checkins, social-meals, records, settings) with GET/POST/PUT/DELETE
+- [x] **Data Persistence** - Verified data survives application restarts
+- [x] **Local Image Storage** - Ready for `public/uploads/` with Prisma metadata
+
+### Phase 4: Complete Nutrition Tracking ✅
+- [x] **Extended Prisma Schema** - Added `FoodFavorite`, `Recipe`, `RecipeFood` models with proper relations
+- [x] **Nutrition Targets in Settings** - Calorie, protein, carb, fat, fiber targets with BMR/TDEE auto-calculation
+- [x] **Indian Food Database** - 40+ verified Indian foods across 4 meal categories (breakfast, lunch, snack, dinner)
+- [x] **Food Search with Autocomplete** - Debounced search API with category filtering
+- [x] **Custom Food Creation** - Manual food entry with full macro/fiber per serving
+- [x] **6 Meal Types** - breakfast, pre_workout, post_workout, lunch, snack, dinner
+- [x] **Quantity/Serving Adjustments** - Real-time macro recalculation when quantity changes
+- [x] **Food Favorites** - Star/unstar foods, quick-add from favorites panel
+- [x] **Saved Meals** - Save multi-food meals as templates for one-click logging
+- [x] **Recipe System** - Create recipes with ingredients, auto-scale by servings
+- [x] **Meal from Recipe** - One-click meal creation from any recipe with serving scaling
+- [x] **Meal Duplication** - Duplicate any meal within the same day
+- [x] **Previous Day Copy** - Copy entire day's meals from any previous date
+- [x] **Edit/Delete Entries** - Inline editing of meal foods, delete with confirmation
+- [x] **Nutrition History** - Daily totals with target adherence percentages
+- [x] **Weekly Analytics** - 7-day rolling averages, macro distribution charts, adherence tracking
+- [x] **Immediate Dashboard Updates** - Real-time UI updates via SWR/React state
+- [x] **All Local-First** - Zero external APIs, all data in SQLite
+- [x] **API Routes Tested** - All nutrition endpoints verified via curl
+- [x] **Build Passing** - TypeScript strict mode, no errors
+
+## Implemented Features
+
+### Dashboard (Premium)
+- Daily nutrition summary (calories, protein, carbs, fat with progress bars)
+- Workout status card (today's workout, next scheduled)
+- Lifestyle metrics (steps, water, sleep, weight)
+- Daily fitness score (1-100)
+- Weekly workout chart (volume, frequency, intensity)
+- Recent activity feed
+- Today's workout with exercise preview
+- Quick actions grid (8 actions)
+
+### Navigation & Layout
+- 9-section responsive navigation
+- Desktop: collapsible sidebar with icons, labels, active states
+- Mobile: 3-row bottom navigation bar
+- DashboardLayout wrapper with proper spacing
+
+### Database Models (22 models)
+- **User**: Profile, goals, preferences
+- **Workout**: Sessions with exercises, volume, RPE
+- **WorkoutExercise**: Sets, reps, weight, RIR, RPE, rest time
+- **Exercise**: 38 pre-loaded exercises across 7 categories
+- **ExerciseConfig**: User-specific defaults, favorites
+- **Meal**: 6 meal types (breakfast, pre_workout, post_workout, lunch, snack, dinner)
+- **MealFood**: Food items with macros per meal
+- **Food**: 86 verified foods across 8 categories (incl. 40 Indian foods)
+- **FoodCategory**: 8 categories with icons/colors
+- **FoodFavorite**: User's starred foods for quick access
+- **Recipe**: Multi-ingredient recipes with servings
+- **RecipeFood**: Recipe ingredients with amounts
+- **Measurement**: Body composition (weight, body fat, 8 body parts)
+- **ProgressPhoto**: Photo progress with metadata
+- **CardioSession**: Distance, pace, HR, duration, type
+- **StepsEntry**: Daily steps with goals
+- **WaterEntry**: Daily water intake with goals
+- **SleepEntry**: Bed/wake times, stages, HRV, RHR
+- **Habit**: Flexible frequency, targets, reminders
+- **HabitCompletion**: Daily completion tracking
+- **CreatineEntry**: Daily creatine tracking
+- **DailyCheckIn**: Readiness scoring (mood, energy, stress, etc.)
+- **SocialMeal**: Estimated macros for untracked meals
+- **PersonalRecord**: PR tracking by type (max_weight, max_reps, max_volume)
+- **Settings**: Theme, units, language, notifications, backup, nutrition targets
+
+### Service Layer (12 services)
+- Full CRUD for all models
+- Specialized queries (daily/weekly totals, PR checking, etc.)
+- TypeScript types for all operations
+- Proper error handling
+- **nutrition.ts**: Favorites, recipes, meal operations, copy/duplicate
+
+### API Routes (18 resource groups)
+- RESTful endpoints with user isolation
+- Consistent error handling via `withUser` utility
+- Query parameters for filtering/pagination
+- JSON responses with proper status codes
+- **/api/food-favorites** - GET/POST/DELETE
+- **/api/recipes** - GET/POST/PUT/DELETE + create-meal
+
+### UI Components
+- Button (4 variants, 4 sizes, loading state)
+- Input (labels, errors, helpers, icons)
+- Card (3 variants, 5 padding sizes)
+- Badge (6 variants, 3 sizes, dot indicator)
+- Sidebar (collapsible, responsive)
+- Bottom Navigation (mobile)
+- Charts: 6 chart components + MetricCard + FitnessScore
+
+## Verified Working (Tested via curl)
+- ✅ `/api/workouts` - 4 workouts with exercises
+- ✅ `/api/meals` - 6 meals with foods
+- ✅ `/api/exercises` - 38 exercises
+- ✅ `/api/foods` - 46 foods with categories
+- ✅ `/api/food-categories` - 8 categories
+- ✅ `/api/measurements` - 4 measurements
+- ✅ `/api/cardio` - 5 cardio sessions
+- ✅ `/api/steps` - 14 days of steps
+- ✅ `/api/water` - 14 days of water
+- ✅ `/api/sleep` - 14 days of sleep
+- ✅ `/api/habits` - 7 habits with completions
+- ✅ `/api/creatine` - 14 days of creatine
+- ✅ `/api/checkins` - 14 days of check-ins
+- ✅ `/api/social-meals` - 3 social meals
+- ✅ `/api/records` - CRUD tested (created new PR)
+- ✅ `/api/settings` - Settings retrieved
+- ✅ All 9 dashboard pages render (200 OK)
+- ✅ Data persists after server restart
+
+## Pending Features (Phase 5+)
+
+### Workouts
+- [ ] Workout creator/editor with exercise selection
+- [ ] Active workout tracker (timer, rest periods, set logging)
+- [ ] Workout templates/programs
+- [ ] Volume/progress charts (Recharts integration)
+- [ ] Previous workout reference during active session
+
+### Nutrition ✅
+- [x] Meal logger with food search
+- [x] Macro targets calculator (TDEE-based)
+- [x] Food database (local, 86 items including 40 Indian foods)
+- [x] Meal templates & quick-add (saved meals, recipes, favorites)
+- [x] Weekly nutrition reports
+- [ ] Barcode scanner (camera)
+- [ ] AI food recognition (photo)
+
+### Progress
+- [ ] Body measurements tracker with tape measure guide
+- [ ] Weight/body fat charts (Recharts with custom gradients)
+- [ ] Progress photo comparison slider
+- [ ] 3D body visualization (React Three Fiber)
+- [ ] Goal tracking with milestones
+
+### Photos
+- [ ] Photo upload with camera support
+- [ ] Side-by-side comparison slider
+- [ ] Timeline view with date grouping
+- [ ] Export functionality (ZIP)
+
+### Settings
+- [ ] Profile management (save to database)
+- [ ] Units conversion (persist to settings)
+- [ ] Theme customization (accent color, density)
+- [ ] Data export/import (JSON, CSV)
+- [ ] Backup/restore
+- [ ] Notification preferences
+
+### Advanced
+- [ ] PWA support (service worker, manifest)
+- [ ] Offline-first with service worker
+- [ ] Data visualization charts (more Recharts)
+- [ ] Workout/rest day calendar
+- [ ] Plate calculator
+- [ ] 1RM estimator
+
+## Known Issues
+- None currently - all 9 pages render successfully, all APIs functional
+- Phase 4 Nutrition Tracking: All 20 features implemented and tested
+
+## Next Steps
+1. Implement Workout Creator/Editor (Phase 5)
+2. Build Active Workout Tracker with timer
+3. Add Progress Charts with Recharts integration
+4. Implement Photo Upload functionality
+5. Complete Settings persistence to database
+6. Add PWA support
+7. Write tests
+
+## Commands
+
+### Development
+```bash
+cd /data/Projects/forge
+npm run dev          # Start dev server on http://localhost:3000
+```
+
+### Database
+```bash
+npx prisma studio    # Open Prisma Studio GUI
+npx prisma migrate dev --name <name>  # Create new migration
+npx tsx prisma/seed.ts  # Re-seed database
+```
+
+### Build & Test
+```bash
+npm run build        # Production build
+npm run start        # Start production server
+npm run lint         # Run ESLint
+```
+
+## Testing Status
+- [ ] Unit tests (Vitest)
+- [ ] Integration tests
+- [ ] E2E tests (Playwright)
+- [ ] Visual regression tests
+- [ ] Accessibility audit
+
+## Architecture Summary
+
+### Stack
+- **Framework**: Next.js 15 App Router
+- **Language**: TypeScript
+- **Styling**: Tailwind CSS v4
+- **Database**: SQLite + Prisma ORM
+- **Charts**: Recharts (ready)
+- **3D**: React Three Fiber (ready)
+- **Animations**: Framer Motion
+- **Forms**: React Hook Form + Zod (ready)
+
+### Local Persistence
+- SQLite file at `prisma/dev.db`
+- Zero external dependencies
+- Survives restarts, deployments
+- Prisma handles migrations
+
+### Image Storage
+- Local filesystem: `public/uploads/`
+- Prisma stores metadata only
+- No cloud storage needed
+
+### API-Keyless Operation
+- All data local
+- No external APIs required
+- Optional: Local health data imports later
+
+## Next Steps
+1. Implement Workout Creator/Editor (Phase 5)
+2. Build Active Workout Tracker with timer
+3. Create Nutrition Meal Logger with food database
+4. Add Progress Charts with Recharts integration
+5. Implement Photo Upload functionality
+6. Complete Settings persistence to database
+7. Add PWA support
+8. Write tests

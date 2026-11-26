@@ -1,0 +1,92 @@
+import { prisma } from '@/lib/prisma';
+import type { Prisma } from '@prisma/client';
+
+export const exerciseService = {
+  async getAll(userId?: string, options?: {
+    category?: string;
+    search?: string;
+    take?: number;
+    skip?: number;
+  }) {
+    const where: Prisma.ExerciseWhereInput = {
+      ...(userId ? { OR: [{ userId }, { userId: null }] } : { userId: null }),
+      ...(options?.category ? { category: options.category } : {}),
+      ...(options?.search ? {
+        name: { contains: options.search },
+      } : {}),
+    };
+
+    return prisma.exercise.findMany({
+      where,
+      take: options?.take,
+      skip: options?.skip,
+      orderBy: [{ isCustom: 'asc' }, { category: 'asc' }, { name: 'asc' }],
+      include: {
+        exerciseConfigs: userId ? { where: { userId } } : false,
+      },
+    });
+  },
+
+  async getById(id: string) {
+    return prisma.exercise.findUnique({
+      where: { id },
+      include: {
+        exerciseConfigs: true,
+        personalRecords: { orderBy: { date: 'desc' }, take: 5 },
+      },
+    });
+  },
+
+  async getByCategory(category: string, userId?: string) {
+    return prisma.exercise.findMany({
+      where: {
+        category,
+        ...(userId ? { OR: [{ userId }, { userId: null }] } : { userId: null }),
+      },
+      orderBy: { name: 'asc' },
+    });
+  },
+
+  async getCategories() {
+    return prisma.exercise.groupBy({
+      by: ['category'],
+      _count: { category: true },
+      orderBy: { _count: { category: 'desc' } },
+    });
+  },
+
+  async create(data: Prisma.ExerciseCreateInput) {
+    return prisma.exercise.create({ data });
+  },
+
+  async update(id: string, data: Prisma.ExerciseUpdateInput) {
+    return prisma.exercise.update({ where: { id }, data });
+  },
+
+  async delete(id: string) {
+    return prisma.exercise.delete({ where: { id } });
+  },
+
+  async getConfig(userId: string, exerciseId: string) {
+    return prisma.exerciseConfig.findUnique({
+      where: { userId_exerciseId: { userId, exerciseId } },
+    });
+  },
+
+  async upsertConfig(userId: string, exerciseId: string, data: Prisma.ExerciseConfigUncheckedCreateInput) {
+    const { userId: _, exerciseId: __, ...rest } = data;
+    return prisma.exerciseConfig.upsert({
+      where: { userId_exerciseId: { userId, exerciseId } },
+      update: rest,
+      create: { userId, exerciseId, ...rest },
+    });
+  },
+
+  async getAllConfigs(userId: string) {
+    return prisma.exerciseConfig.findMany({
+      where: { userId },
+      include: { exercise: true },
+      orderBy: { sortOrder: 'asc' },
+    });
+  },
+};
