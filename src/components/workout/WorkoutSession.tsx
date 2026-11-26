@@ -12,6 +12,7 @@ import { Button } from '@/components/ui';
 import { Badge } from '@/components/ui';
 import { Input } from '@/components/ui';
 import { cn } from '@/lib/utils';
+import type { ProgressionAnalysis, ProgressionRecommendation } from '@/lib/services/progression';
 
 interface Exercise {
   id: string;
@@ -106,6 +107,10 @@ export function WorkoutSession({
   const [sessionNotes, setSessionNotes] = useState('');
   const [editingExerciseId, setEditingExerciseId] = useState<string | null>(null);
   const [dragState, setDragState] = useState<{ from: number; to: number } | null>(null);
+  const [progressionData, setProgressionData] = useState<Record<string, ProgressionAnalysis>>({});
+  const [fetchingProgression, setFetchingProgression] = useState<Set<string>>(new Set());
+  const fetchingProgressionRef = useRef(fetchingProgression);
+  fetchingProgressionRef.current = fetchingProgression;
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const restTimerRefs = useRef<Record<string, NodeJS.Timeout>>({});
   const startTimeRef = useRef(session.startTime ? new Date(session.startTime).getTime() : Date.now());
@@ -173,6 +178,33 @@ export function WorkoutSession({
     const secs = seconds % 60;
     return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
   };
+
+  const fetchProgression = useCallback(async (exerciseId: string) => {
+    if (fetchingProgressionRef.current?.has(exerciseId)) return;
+    setFetchingProgression(prev => new Set(prev).add(exerciseId));
+    try {
+      const res = await fetch(`/api/progression/recommendations?exerciseId=${exerciseId}`);
+      if (res.ok) {
+        const data = await res.json();
+        setProgressionData(prev => ({ ...prev, [exerciseId]: data }));
+      }
+    } catch (error) {
+      console.error('Failed to fetch progression:', error);
+    } finally {
+      setFetchingProgression(prev => {
+        const next = new Set(prev);
+        next.delete(exerciseId);
+        return next;
+      });
+    }
+  }, []);
+
+  // Fetch progression for all exercises on mount
+  useEffect(() => {
+    session.exercises.forEach(ex => {
+      fetchProgression(ex.exercise.id);
+    });
+  }, [session.exercises, fetchProgression]);
 
   const handleSetComplete = async (exerciseId: string, setNumber: number, completed: boolean) => {
     await onUpdateSet(exerciseId, setNumber, {
@@ -409,6 +441,9 @@ export function WorkoutSession({
                 onToggleEdit={() => setEditingExerciseId(editingExerciseId === exercise.id ? null : exercise.id)}
                 restTimer={restTimers[`${exercise.id}-${exercise.sets.find(s => !s.completed && !s.isWarmup)?.setNumber ?? 1}`]}
                 activeRestTimer={activeRestTimer}
+                progressionData={progressionData}
+                fetchingProgression={fetchingProgression}
+                setProgressionData={setProgressionData}
               />
             </motion.div>
           ))}
@@ -473,6 +508,9 @@ interface WorkoutExerciseCardProps {
   onToggleEdit: () => void;
   restTimer: { remaining: number; total: number; active: boolean } | undefined;
   activeRestTimer: string | null;
+  progressionData: Record<string, ProgressionAnalysis>;
+  fetchingProgression: Set<string>;
+  setProgressionData: React.Dispatch<React.SetStateAction<Record<string, ProgressionAnalysis>>>;
 }
 
 function WorkoutExerciseCard({
@@ -499,6 +537,11 @@ function WorkoutExerciseCard({
 }: WorkoutExerciseCardProps) {
   const [expanded, setExpanded] = useState(true);
   const ex = exercise.exercise;
+  const { progressionData, fetchingProgression, setProgressionData } = {
+    progressionData: {} as Record<string, ProgressionAnalysis>,
+    fetchingProgression: new Set<string>(),
+    setProgressionData: (_: (prev: Record<string, ProgressionAnalysis>) => Record<string, ProgressionAnalysis>) => {},
+  };
   const completedSets = exercise.sets.filter(s => s.completed).length;
   const isExerciseComplete = completedSets >= exercise.sets.filter(s => !s.isWarmup).length && exercise.sets.length > 0;
 
@@ -605,6 +648,37 @@ function WorkoutExerciseCard({
             ))}
           </div>
         </div>
+      )}
+
+      {/* Progression Recommendation */}
+      {(progressionData[ex.id] || fetchingProgression.has(ex.id)) && (
+        <ProgressionRecommendationCard
+          analysis={progressionData[ex.id]}
+          loading={fetchingProgression.has(ex.id)}
+          onAccept={(rec) => {
+            // Fill the next incomplete set with recommendation
+            const nextSet = exercise.sets.find(s => !s.completed && !s.isWarmup);
+            if (nextSet) {
+              onWeightChange(exercise.id, nextSet.setNumber, rec.recommendedWeight);
+              onRepsChange(exercise.id, nextSet.setNumber, rec.recommendedReps);
+            }
+          }}
+          onModify={(weight, reps) => {
+            const nextSet = exercise.sets.find(s => !s.completed && !s.isWarmup);
+            if (nextSet) {
+              onWeightChange(exercise.id, nextSet.setNumber, weight);
+              onRepsChange(exercise.id, nextSet.setNumber, reps);
+            }
+          }}
+          onDismiss={() => {
+            // Remove from local state
+            setProgressionData((prev: Record<string, ProgressionAnalysis>) => {
+              const next = { ...prev };
+              delete next[ex.id];
+              return next;
+            });
+          }}
+        />
       )}
 
       {/* Expand/Collapse Settings */}
@@ -913,4 +987,238 @@ function formatTime(seconds: number) {
   const mins = Math.floor(seconds / 60);
   const secs = seconds % 60;
   return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+}
+// Progression Recommendation Card Component
+interface ProgressionRecommendationCardProps {
+  analysis: ProgressionAnalysis | undefined;
+  loading: boolean;
+  onAccept: (rec: ProgressionRecommendation) => void;
+  onModify: (weight: number, reps: number) => void;
+  onDismiss: () => void;
+}
+
+function ProgressionRecommendationCard({ analysis, loading, onAccept, onModify, onDismiss }: ProgressionRecommendationCardProps) {
+  if (loading || !analysis) {
+    return (
+      <motion.div
+        initial={{ opacity: 0, height: 0 }}
+        animate={{ opacity: 1, height: 'auto' }}
+        className="px-4 py-3 border-t border-border-primary bg-accent-blue-bg/10"
+      >
+        <div className="flex items-center gap-2 text-accent-blue">
+          <div className="animate-spin rounded-full h-4 w-4 border-2 border-accent-blue border-t-transparent" />
+          <span className="text-xs font-medium">Loading recommendation...</span>
+        </div>
+      </motion.div>
+    );
+  }
+
+  const { recommendation, currentWeight, currentReps, targetRepMin, targetRepMax, consistencyScore, avgRIRLastSession, avgRPELastSession } = analysis;
+
+  const actionColors: Record<string, { bg: string; text: string; icon: string }> = {
+    increase_weight: { bg: 'bg-accent-green-bg/20', text: 'text-accent-green', icon: '📈' },
+    increase_reps: { bg: 'bg-accent-blue-bg/20', text: 'text-accent-blue', icon: '🔁' },
+    maintain: { bg: 'bg-accent-gray-bg/20', text: 'text-accent-gray', icon: '➡️' },
+    deload: { bg: 'bg-accent-red-bg/20', text: 'text-accent-red', icon: '🔻' },
+    reduce_volume: { bg: 'bg-accent-orange-bg/20', text: 'text-accent-orange', icon: '📉' },
+  };
+
+  const statusColors: Record<string, { bg: string; text: string }> = {
+    needs_more_reps: { bg: 'bg-accent-blue-bg/20', text: 'text-accent-blue' },
+    ready_for_weight: { bg: 'bg-accent-green-bg/20', text: 'text-accent-green' },
+    progressing_well: { bg: 'bg-accent-green-bg/10', text: 'text-accent-green' },
+    stalled: { bg: 'bg-accent-orange-bg/20', text: 'text-accent-orange' },
+    regressing: { bg: 'bg-accent-red-bg/20', text: 'text-accent-red' },
+  };
+
+  const actionConfig = actionColors[recommendation.action] || actionColors.maintain;
+  const statusConfig = statusColors[recommendation.progressionStatus] || statusColors.progressing_well;
+
+  const [modifiedWeight, setModifiedWeight] = useState(recommendation.recommendedWeight);
+  const [modifiedReps, setModifiedReps] = useState(recommendation.recommendedReps);
+  const [showModify, setShowModify] = useState(false);
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, height: 0 }}
+      animate={{ opacity: 1, height: 'auto' }}
+      exit={{ opacity: 0, height: 0 }}
+      className={`px-4 py-3 border-t border-border-primary ${actionConfig.bg} relative`}
+    >
+      {/* Header */}
+      <div className="flex items-start gap-3">
+        <div className="w-8 h-8 rounded-lg flex items-center justify-center text-lg flex-shrink-0">
+          {actionConfig.icon}
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2">
+            <span className={`text-xs font-bold uppercase tracking-wide ${actionConfig.text}`}>
+              {recommendation.action.replace('_', ' ')}
+            </span>
+            <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusConfig.bg} ${statusConfig.text}`}>
+              {recommendation.progressionStatus.replace('_', ' ')}
+            </span>
+            <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-bg-tertiary text-text-muted">
+              {Math.round(recommendation.confidence * 100)}% confidence
+            </span>
+          </div>
+          <p className="text-sm text-text-secondary mt-1">{recommendation.reason}</p>
+        </div>
+        <Button variant="ghost" size="icon" onClick={onDismiss} className="text-text-muted hover:text-accent-red">
+          <X className="w-4 h-4" />
+        </Button>
+      </div>
+
+      {/* Recommendation Details */}
+      <div className="mt-3 grid grid-cols-3 gap-3 text-center">
+        <div className="p-3 bg-bg-primary rounded-xl border border-border-primary">
+          <p className="text-xs text-text-muted mb-1">Weight</p>
+          <p className="font-mono font-bold text-lg text-text-primary">
+            {showModify ? (
+              <Input
+                type="number"
+                value={modifiedWeight}
+                onChange={(e) => setModifiedWeight(parseFloat(e.target.value) || 0)}
+                step={0.5}
+                min={0}
+                className="w-20 text-center bg-transparent border-none focus:ring-0 text-text-primary"
+              />
+            ) : (
+              <span className={cn('text-accent-green', recommendation.recommendedWeight !== currentWeight && 'font-bold')}>
+                {recommendation.recommendedWeight.toFixed(1)}kg
+              </span>
+            )}
+          </p>
+          {recommendation.recommendedWeight !== currentWeight && !showModify && (
+            <p className="text-xs text-text-muted mt-1">
+              {recommendation.recommendedWeight > currentWeight ? '+' : ''}
+              {(recommendation.recommendedWeight - currentWeight).toFixed(1)}kg
+            </p>
+          )}
+        </div>
+
+        <div className="p-3 bg-bg-primary rounded-xl border border-border-primary">
+          <p className="text-xs text-text-muted mb-1">Reps</p>
+          <p className="font-mono font-bold text-lg text-text-primary">
+            {showModify ? (
+              <Input
+                type="number"
+                value={modifiedReps}
+                onChange={(e) => setModifiedReps(parseInt(e.target.value) || 0)}
+                min={1}
+                max={50}
+                className="w-16 text-center bg-transparent border-none focus:ring-0 text-text-primary"
+              />
+            ) : (
+              <span className={cn('text-accent-blue', recommendation.recommendedReps !== currentReps && 'font-bold')}>
+                {recommendation.recommendedReps}
+              </span>
+            )}
+          </p>
+          <p className="text-xs text-text-muted">Target: {targetRepMin}–{targetRepMax}</p>
+        </div>
+
+        <div className="p-3 bg-bg-primary rounded-xl border border-border-primary">
+          <p className="text-xs text-text-muted mb-1">Sets</p>
+          <p className="font-mono font-bold text-lg text-text-primary">{recommendation.recommendedSets}</p>
+          {recommendation.previousPerformance && (
+            <p className="text-xs text-text-muted mt-1">
+              Last: {recommendation.previousPerformance.weight}kg × {recommendation.previousPerformance.reps}
+            </p>
+          )}
+        </div>
+      </div>
+
+      {/* Previous Performance Context */}
+      {recommendation.previousPerformance && (
+        <div className="mt-3 p-3 bg-bg-primary rounded-xl border border-border-primary">
+          <p className="text-xs font-medium text-text-muted mb-2 flex items-center gap-1">
+            <Clock className="w-3 h-3" />
+            Previous Session: {new Date(recommendation.previousPerformance.date).toLocaleDateString()}
+          </p>
+          <div className="flex flex-wrap gap-4 text-xs">
+            <span className="text-text-secondary">Weight: <span className="font-mono font-bold text-text-primary">{recommendation.previousPerformance.weight}kg</span></span>
+            <span className="text-text-secondary">Reps: <span className="font-mono font-bold text-text-primary">{recommendation.previousPerformance.reps}</span></span>
+            {recommendation.previousPerformance.rir !== null && (
+              <span className="text-accent-orange">RIR: {recommendation.previousPerformance.rir}</span>
+            )}
+            {recommendation.previousPerformance.rpe !== null && (
+              <span className="text-accent-blue">RPE: {recommendation.previousPerformance.rpe}</span>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Action Buttons */}
+      <div className="mt-3 flex gap-2">
+        <Button
+          variant="primary"
+          className="flex-1"
+          onClick={() => onAccept(recommendation)}
+        >
+          <Check className="w-4 h-4 mr-1" />
+          Accept Recommendation
+        </Button>
+        <Button
+          variant="secondary"
+          onClick={() => setShowModify(!showModify)}
+          className="flex-1"
+        >
+          {showModify ? (
+            <>
+              <Check className="w-4 h-4 mr-1" />
+              Apply Modified
+            </>
+          ) : (
+            <>
+              <Settings className="w-4 h-4 mr-1" />
+              Modify
+            </>
+          )}
+        </Button>
+      </div>
+
+      {/* Modify Controls */}
+      {showModify && (
+        <motion.div
+          initial={{ opacity: 0, height: 0 }}
+          animate={{ opacity: 1, height: 'auto' }}
+          className="mt-3 p-3 bg-bg-primary rounded-xl border border-accent-blue/30 space-y-2"
+        >
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs text-text-muted mb-1">Weight (kg)</label>
+              <Input
+                type="number"
+                value={modifiedWeight}
+                onChange={(e) => setModifiedWeight(parseFloat(e.target.value) || 0)}
+                step={0.5}
+                min={0}
+                className="w-full"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-text-muted mb-1">Reps</label>
+              <Input
+                type="number"
+                value={modifiedReps}
+                onChange={(e) => setModifiedReps(parseInt(e.target.value) || 0)}
+                min={1}
+                max={50}
+                className="w-full"
+              />
+            </div>
+          </div>
+          <Button
+            variant="primary"
+            size="sm"
+            className="w-full"
+            onClick={() => onModify(modifiedWeight, modifiedReps)}
+          >
+            Apply Modified Values
+          </Button>
+        </motion.div>
+      )}
+    </motion.div>
+  );
 }
