@@ -37,16 +37,6 @@ export const exerciseService = {
     });
   },
 
-  async getByCategory(category: string, userId?: string) {
-    return prisma.exercise.findMany({
-      where: {
-        category,
-        ...(userId ? { OR: [{ userId }, { userId: null }] } : { userId: null }),
-      },
-      orderBy: { name: 'asc' },
-    });
-  },
-
   async getCategories() {
     return prisma.exercise.groupBy({
       by: ['category'],
@@ -87,6 +77,47 @@ export const exerciseService = {
       where: { userId },
       include: { exercise: true },
       orderBy: { sortOrder: 'asc' },
+    });
+  },
+
+  async search(userId: string, query: string, options?: {
+    category?: string;
+    equipment?: string;
+    limit?: number;
+  }) {
+    return prisma.exercise.findMany({
+      where: {
+        OR: [
+          { userId: null }, // Built-in exercises
+          { userId }, // User's custom exercises
+        ],
+        AND: [
+          query ? { name: { contains: query } } : {},
+          options?.category ? { category: options.category } : {},
+          options?.equipment ? { equipment: options.equipment } : {},
+        ],
+      },
+      take: options?.limit ?? 20,
+      orderBy: [
+        { isCustom: 'asc' }, // Built-in first
+        { name: 'asc' },
+      ],
+      include: {
+        exerciseConfigs: { where: { userId } },
+      },
+    });
+  },
+
+  async getByCategory(userId: string, category: string) {
+    return prisma.exercise.findMany({
+      where: {
+        category,
+        OR: [{ userId: null }, { userId }],
+      },
+      orderBy: { name: 'asc' },
+      include: {
+        exerciseConfigs: { where: { userId } },
+      },
     });
   },
 };

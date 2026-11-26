@@ -4,8 +4,8 @@ import { forwardRef, ButtonHTMLAttributes } from 'react';
 import { cn } from '@/lib/utils';
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: 'primary' | 'secondary' | 'ghost' | 'danger' | 'outline';
-  size?: 'sm' | 'md' | 'lg' | 'xl';
+  variant?: 'primary' | 'secondary' | 'ghost' | 'danger' | 'outline' | 'default';
+  size?: 'sm' | 'md' | 'lg' | 'xl' | 'icon';
   loading?: boolean;
   icon?: React.ReactNode;
   iconPosition?: 'left' | 'right';
@@ -36,6 +36,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       ghost: 'text-text-secondary hover:text-text-primary hover:bg-bg-tertiary focus-visible:ring-border-primary',
       danger: 'bg-accent-red text-white hover:bg-accent-red-light active:bg-accent-red-dark focus-visible:ring-accent-red',
       outline: 'border-2 border-border-secondary text-text-primary hover:border-border-focus hover:bg-bg-tertiary focus-visible:ring-border-primary',
+      default: 'bg-accent-blue text-white hover:bg-accent-blue/90 active:bg-accent-blue-dark focus-visible:ring-accent-blue',
     };
 
     const sizeStyles = {
@@ -43,6 +44,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       md: 'px-5 py-2.5 rounded-lg text-base',
       lg: 'px-6 py-3 rounded-xl text-lg',
       xl: 'px-8 py-4 rounded-2xl text-xl',
+      icon: 'p-2 rounded-lg',
     };
 
     return (

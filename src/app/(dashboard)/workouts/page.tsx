@@ -2,21 +2,24 @@
 
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { Dumbbell, Plus, Calendar, Search, Filter, ChevronDown, Clock, CheckCircle, AlertCircle, TrendingUp, BarChart2, Zap } from 'lucide-react';
+import { Dumbbell, Plus, Calendar, Search, Filter, ChevronDown, Clock, CheckCircle, AlertCircle, TrendingUp, BarChart2, Zap, GitBranch, Layout, Grid, FolderOpen, RotateCcw } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui';
 import { Button } from '@/components/ui';
 import { Badge } from '@/components/ui';
 import { Input } from '@/components/ui';
 import { cn, formatDate } from '@/lib/utils';
 
-const workouts = [
-  { id: '1', name: 'Push Day - Strength', date: '2026-11-24', duration: 75, exercises: 6, volume: 8420, rpe: 8.5, completed: true, type: 'strength' },
-  { id: '2', name: 'Pull Day - Hypertrophy', date: '2026-11-22', duration: 68, exercises: 7, volume: 7180, rpe: 8, completed: true, type: 'hypertrophy' },
-  { id: '3', name: 'Leg Day - Squat Focus', date: '2026-11-20', duration: 82, exercises: 5, volume: 9650, rpe: 9, completed: true, type: 'strength' },
-  { id: '4', name: 'Push Day - Volume', date: '2026-11-18', duration: 70, exercises: 6, volume: 7890, rpe: 7.5, completed: false, type: 'hypertrophy' },
-  { id: '5', name: 'Pull Day - Strength', date: '2026-11-16', duration: 72, exercises: 6, volume: 8100, rpe: 8.5, completed: true, type: 'strength' },
-  { id: '6', name: 'Leg Day - Deadlift Focus', date: '2026-11-14', duration: 85, exercises: 5, volume: 10200, rpe: 9, completed: true, type: 'strength' },
-];
+interface Workout {
+  id: string;
+  name: string;
+  date: string;
+  duration: number;
+  exercises: number;
+  volume: number;
+  rpe: number;
+  completed: boolean;
+  type: string;
+}
 
 const stats = [
   { label: 'This Week', value: '4/6', subtitle: 'Workouts completed', icon: Dumbbell, color: 'green' },
@@ -27,10 +30,36 @@ const stats = [
 
 export default function WorkoutsPage() {
   const [currentDate, setCurrentDate] = useState<string>('');
+  const [workouts, setWorkouts] = useState<Workout[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState<'history' | 'routines' | 'templates'>('history');
 
   useEffect(() => {
     setCurrentDate(formatDate(new Date()));
+    loadWorkouts();
   }, []);
+
+  const loadWorkouts = async () => {
+    try {
+      const res = await fetch('/api/workout-sessions?completed=true&limit=20');
+      const data = await res.json();
+      setWorkouts(data.map((w: any) => ({
+        id: w.id,
+        name: w.name,
+        date: w.date,
+        duration: w.duration || 0,
+        exercises: w.exercises?.length || 0,
+        volume: w.volume || 0,
+        rpe: w.rpe || 0,
+        completed: w.completed,
+        type: w.routine?.type || 'custom',
+      })));
+    } catch (error) {
+      console.error('Failed to load workouts:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   return (
     <div className="p-4 md:p-6 lg:p-8 space-y-6">
@@ -50,11 +79,53 @@ export default function WorkoutsPage() {
             <Calendar className="w-5 h-5" />
             <span className="hidden sm:inline">{currentDate}</span>
           </Button>
-          <Button variant="secondary" size="lg">
+          <Button variant="secondary" size="lg" onClick={() => window.location.href = '/workouts/session/new'}>
             <Plus className="w-5 h-5" />
             <span>New Workout</span>
           </Button>
         </div>
+      </motion.div>
+
+      {/* Tab Navigation */}
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5, delay: 0.05 }}
+        className="flex gap-2 bg-bg-tertiary rounded-xl p-1"
+      >
+        <button
+          onClick={() => setActiveTab('history')}
+          className={cn(
+            'flex-1 py-2 px-4 rounded-lg text-sm font-medium transition-all',
+            activeTab === 'history'
+              ? 'bg-bg-primary text-text-primary shadow-sm'
+              : 'text-text-muted hover:text-text-primary'
+          )}
+        >
+          <FolderOpen className="w-4 h-4 mr-1 inline" /> History
+        </button>
+        <button
+          onClick={() => window.location.href = '/workouts/routines'}
+          className={cn(
+            'flex-1 py-2 px-4 rounded-lg text-sm font-medium transition-all',
+            activeTab === 'routines'
+              ? 'bg-bg-primary text-text-primary shadow-sm'
+              : 'text-text-muted hover:text-text-primary'
+          )}
+        >
+          <GitBranch className="w-4 h-4 mr-1 inline" /> Routines
+        </button>
+        <button
+          onClick={() => window.location.href = '/workouts/templates'}
+          className={cn(
+            'flex-1 py-2 px-4 rounded-lg text-sm font-medium transition-all',
+            activeTab === 'templates'
+              ? 'bg-bg-primary text-text-primary shadow-sm'
+              : 'text-text-muted hover:text-text-primary'
+          )}
+        >
+          <Layout className="w-4 h-4 mr-1 inline" /> Templates
+        </button>
       </motion.div>
 
       {/* Stats */}
@@ -110,147 +181,193 @@ export default function WorkoutsPage() {
         </div>
       </motion.div>
 
-      {/* Workout List */}
+      {/* Workout History List */}
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.5, delay: 0.3 }}
         className="space-y-3"
       >
-        {workouts.map((workout, index) => (
-          <motion.div
-            key={workout.id}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.3, delay: 0.3 + index * 0.05 }}
-          >
-            <Card variant="hover" className="p-0 overflow-hidden">
-              <div className="flex flex-col md:flex-row p-4 md:p-5 gap-4">
-                <div className={cn(
-                  'w-14 h-14 rounded-xl flex items-center justify-center flex-shrink-0',
-                  workout.completed ? 'bg-accent-green-bg' : 'bg-accent-orange-bg'
-                )}>
-                  <Dumbbell className={cn('w-7 h-7', workout.completed ? 'text-accent-green' : 'text-accent-orange')} />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <h3 className="font-bold text-text-primary">{workout.name}</h3>
-                      <p className="mt-1 text-sm text-text-secondary">
-                        {formatDate(workout.date)} • {workout.duration} min • {workout.exercises} exercises
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Badge variant={workout.completed ? 'green' : 'orange'} size="sm" dot>
-                        {workout.completed ? 'Completed' : 'In Progress'}
-                      </Badge>
-                      <Badge variant="gray" size="sm">{workout.type}</Badge>
+        {loading ? (
+          <div className="space-y-3">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="animate-pulse">
+                <Card variant="hover" className="p-0 overflow-hidden">
+                  <div className="flex flex-col md:flex-row p-4 md:p-5 gap-4">
+                    <div className="w-14 h-14 rounded-xl bg-bg-tertiary flex items-center justify-center flex-shrink-0" />
+                    <div className="flex-1 min-w-0 space-y-2">
+                      <div className="h-4 bg-bg-tertiary rounded w-3/4" />
+                      <div className="h-3 bg-bg-tertiary rounded w-1/2" />
+                      <div className="h-3 bg-bg-tertiary rounded w-1/3" />
                     </div>
                   </div>
-                  <div className="mt-3 flex flex-wrap items-center gap-4 text-sm text-text-secondary">
-                    <span className="flex items-center gap-1">
-                      <BarChart2 className="w-4 h-4" />
-                      {workout.volume.toLocaleString()} kg
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <TrendingUp className="w-4 h-4" />
-                      RPE {workout.rpe}
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <Clock className="w-4 h-4" />
-                      {workout.duration} min
-                    </span>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 md:ml-auto">
-                  <Button variant="ghost" size="sm" className="hidden md:flex">
-                    View Details
-                  </Button>
-                  <Button variant="secondary" size="sm">
-                    <Zap className="w-4 h-4" />
-                  </Button>
-                </div>
+                </Card>
               </div>
-            </Card>
-          </motion.div>
-        ))}
+            ))}
+          </div>
+        ) : workouts.length === 0 ? (
+          <Card variant="default" className="py-12 text-center">
+            <CardContent>
+              <Dumbbell className="w-12 h-12 text-text-muted mx-auto mb-4" />
+              <h3 className="text-lg font-bold text-text-primary mb-1">No Workouts Yet</h3>
+              <p className="text-text-secondary mb-4">Start your first workout to see history here</p>
+              <Button variant="secondary" onClick={() => window.location.href = '/workouts/session/new'}>
+                <Plus className="w-4 h-4 mr-2" />
+                Start Workout
+              </Button>
+            </CardContent>
+          </Card>
+        ) : (
+          workouts.map((workout, index) => (
+            <motion.div
+              key={workout.id}
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.3, delay: 0.3 + index * 0.05 }}
+            >
+              <Card variant="hover" className="p-0 overflow-hidden">
+                <div className="flex flex-col md:flex-row p-4 md:p-5 gap-4">
+                  <div className={cn(
+                    'w-14 h-14 rounded-xl flex items-center justify-center flex-shrink-0',
+                    workout.completed ? 'bg-accent-green-bg' : 'bg-accent-orange-bg'
+                  )}>
+                    <Dumbbell className={cn('w-7 h-7', workout.completed ? 'text-accent-green' : 'text-accent-orange')} />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h3 className="font-bold text-text-primary">{workout.name}</h3>
+                        <p className="mt-1 text-sm text-text-secondary">
+                          {formatDate(workout.date)} • {workout.duration} min • {workout.exercises} exercises
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Badge variant={workout.completed ? 'green' : 'orange'} size="sm" dot>
+                          {workout.completed ? 'Completed' : 'In Progress'}
+                        </Badge>
+                        <Badge variant="gray" size="sm">{workout.type}</Badge>
+                      </div>
+                    </div>
+                    <div className="mt-3 flex flex-wrap items-center gap-4 text-sm text-text-secondary">
+                      <span className="flex items-center gap-1">
+                        <BarChart2 className="w-4 h-4" />
+                        {workout.volume.toLocaleString()} kg
+                      </span>
+                      <span className="flex items-center gap-1">
+                        <TrendingUp className="w-4 h-4" />
+                        RPE {workout.rpe}
+                      </span>
+                      <span className="flex items-center gap-1">
+                        <Clock className="w-4 h-4" />
+                        {workout.duration} min
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 md:ml-auto">
+                    <Button variant="ghost" size="sm" onClick={() => window.location.href = `/workouts/session/${workout.id}`} className="hidden md:flex">
+                      View Details
+                    </Button>
+                    <Button variant="secondary" size="sm" onClick={() => window.location.href = `/workouts/session/new?routineId=${workout.id}`}>
+                      <Zap className="w-4 h-4" />
+                    </Button>
+                  </div>
+                </div>
+              </Card>
+            </motion.div>
+          ))
+        )}
       </motion.div>
 
-      {/* Pending Features */}
+      {/* Quick Actions */}
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.5, delay: 0.4 }}
-        className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
+        className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4"
       >
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.4, delay: 0.4 }}
         >
-          <Card variant="hover" className="border-border-secondary/50">
-            <CardHeader>
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-bg-tertiary flex items-center justify-center">
-                  <Zap className="w-5 h-5 text-text-muted" />
-                </div>
-                <div>
-                  <h3 className="text-lg font-bold text-text-primary">Workout Builder</h3>
-                  <p className="text-sm text-text-muted">Create custom workout programs</p>
-                </div>
+          <Button
+            variant="default"
+            className="h-28 flex-col gap-3 p-6 text-left w-full"
+            onClick={() => window.location.href = '/workouts/session/new'}
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-xl bg-accent-blue-bg/30 flex items-center justify-center">
+                <Zap className="w-6 h-6 text-accent-blue" />
               </div>
-            </CardHeader>
-            <CardContent className="flex items-center justify-between">
-              <span className="text-text-secondary">Coming in Phase 3</span>
-              <Badge variant="gray" size="sm">Pending</Badge>
-            </CardContent>
-          </Card>
+              <div>
+                <p className="font-bold text-text-primary">New Workout</p>
+                <p className="text-sm text-text-muted">Start a fresh session</p>
+              </div>
+            </div>
+          </Button>
         </motion.div>
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.4, delay: 0.45 }}
         >
-          <Card variant="hover" className="border-border-secondary/50">
-            <CardHeader>
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-bg-tertiary flex items-center justify-center">
-                  <BarChart2 className="w-5 h-5 text-text-muted" />
-                </div>
-                <div>
-                  <h3 className="text-lg font-bold text-text-primary">Progress Analytics</h3>
-                  <p className="text-sm text-text-muted">Volume trends, PR tracking, deload detection</p>
-                </div>
+          <Button
+            variant="default"
+            className="h-28 flex-col gap-3 p-6 text-left w-full"
+            onClick={() => window.location.href = '/workouts/routines'}
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-xl bg-accent-purple-bg/30 flex items-center justify-center">
+                <GitBranch className="w-6 h-6 text-accent-purple" />
               </div>
-            </CardHeader>
-            <CardContent className="flex items-center justify-between">
-              <span className="text-text-secondary">Coming in Phase 3</span>
-              <Badge variant="gray" size="sm">Pending</Badge>
-            </CardContent>
-          </Card>
+              <div>
+                <p className="font-bold text-text-primary">Routines</p>
+                <p className="text-sm text-text-muted">Manage workout templates</p>
+              </div>
+            </div>
+          </Button>
         </motion.div>
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.4, delay: 0.5 }}
         >
-          <Card variant="hover" className="border-border-secondary/50">
-            <CardHeader>
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-bg-tertiary flex items-center justify-center">
-                  <Dumbbell className="w-5 h-5 text-text-muted" />
-                </div>
-                <div>
-                  <h3 className="text-lg font-bold text-text-primary">Exercise Library</h3>
-                  <p className="text-sm text-text-muted">Browse 30+ exercises with instructions</p>
-                </div>
+          <Button
+            variant="default"
+            className="h-28 flex-col gap-3 p-6 text-left w-full"
+            onClick={() => window.location.href = '/workouts/session/new?template=push'}
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-xl bg-accent-green-bg/30 flex items-center justify-center">
+                <Dumbbell className="w-6 h-6 text-accent-green" />
               </div>
-            </CardHeader>
-            <CardContent className="flex items-center justify-between">
-              <span className="text-text-secondary">See Exercises tab</span>
-              <Badge variant="green" size="sm">Available</Badge>
-            </CardContent>
-          </Card>
+              <div>
+                <p className="font-bold text-text-primary">Push Day</p>
+                <p className="text-sm text-text-muted">Chest, Shoulders, Triceps</p>
+              </div>
+            </div>
+          </Button>
+        </motion.div>
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4, delay: 0.55 }}
+        >
+          <Button
+            variant="default"
+            className="h-28 flex-col gap-3 p-6 text-left w-full"
+            onClick={() => window.location.href = '/workouts/session/new?template=pull'}
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-xl bg-accent-orange-bg/30 flex items-center justify-center">
+                <RotateCcw className="w-6 h-6 text-accent-orange" />
+              </div>
+              <div>
+                <p className="font-bold text-text-primary">Pull Day</p>
+                <p className="text-sm text-text-muted">Back, Biceps, Rear Delts</p>
+              </div>
+            </div>
+          </Button>
         </motion.div>
       </motion.div>
     </div>

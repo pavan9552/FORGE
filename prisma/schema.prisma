@@ -20,25 +20,27 @@ model User {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
-  workouts         Workout[]
-  exercises        Exercise[]
-  meals            Meal[]
-  measurements     Measurement[]
-  progressPhotos   ProgressPhoto[]
-  settings         Settings?
-  foods            Food[]
-  cardioSessions   CardioSession[]
-  stepsEntries     StepsEntry[]
-  waterEntries     WaterEntry[]
-  sleepEntries     SleepEntry[]
-  habits           Habit[]
-  creatineEntries  CreatineEntry[]
-  dailyCheckIns    DailyCheckIn[]
-  socialMeals      SocialMeal[]
-  personalRecords  PersonalRecord[]
-  exerciseConfigs  ExerciseConfig[]
-  foodFavorites    FoodFavorite[]
-  recipes          Recipe[]
+  workouts              Workout[]
+  exercises             Exercise[]
+  meals                 Meal[]
+  measurements          Measurement[]
+  progressPhotos        ProgressPhoto[]
+  settings              Settings?
+  foods                 Food[]
+  cardioSessions        CardioSession[]
+  stepsEntries          StepsEntry[]
+  waterEntries          WaterEntry[]
+  sleepEntries          SleepEntry[]
+  habits                Habit[]
+  creatineEntries       CreatineEntry[]
+  dailyCheckIns         DailyCheckIn[]
+  socialMeals           SocialMeal[]
+  personalRecords       PersonalRecord[]
+  exerciseConfigs       ExerciseConfig[]
+  foodFavorites         FoodFavorite[]
+  recipes               Recipe[]
+  workoutRoutines       WorkoutRoutine[]
+  workoutSessions       WorkoutSession[]
 }
 
 model Workout {
@@ -91,11 +93,13 @@ model Exercise {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  userId             String?
-  user               User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
-  workoutExercises   WorkoutExercise[]
-  exerciseConfigs    ExerciseConfig[]
-  personalRecords    PersonalRecord[]
+  userId                   String?
+  user                     User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  workoutExercises         WorkoutExercise[]
+  exerciseConfigs          ExerciseConfig[]
+  personalRecords          PersonalRecord[]
+  workoutRoutineExercises  WorkoutRoutineExercise[]
+  workoutSessionExercises  WorkoutSessionExercise[]
 }
 
 model ExerciseConfig {
@@ -461,4 +465,94 @@ model RecipeFood {
   amount    Float   // grams
   unit      String  // g, ml, etc.
   order     Int     @default(0)
+}
+
+model WorkoutRoutine {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  type        String   // push_pull_legs, upper_lower, full_body, custom
+  isTemplate  Boolean  @default(false)
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  exercises   WorkoutRoutineExercise[]
+  sessions    WorkoutSession[]
+}
+
+model WorkoutRoutineExercise {
+  id        String  @id @default(cuid())
+  order     Int
+  sets      Int
+  reps      String  // e.g., "8-12" or "5,5,5,5,5"
+  restTime  Int     @default(90) // seconds
+  rpe       Float?  // target RPE
+  notes     String?
+
+  routineId String
+  routine   WorkoutRoutine @relation(fields: [routineId], references: [id], onDelete: Cascade)
+  exerciseId String
+  exercise   Exercise @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+
+  @@unique([routineId, order])
+}
+
+model WorkoutSession {
+  id            String   @id @default(cuid())
+  name          String
+  description   String?
+  date          DateTime @default(now())
+  startTime     DateTime?
+  endTime       DateTime?
+  duration      Int?     // minutes
+  volume        Float?   // total kg lifted
+  rpe           Float?   // session average RPE 1-10
+  notes         String?
+  completed     Boolean  @default(false)
+  status        String   @default("active") // active, completed, paused, recovered
+  recoveryData  String?  // JSON for recovery metrics
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  routineId     String?
+  routine       WorkoutRoutine? @relation(fields: [routineId], references: [id], onDelete: SetNull)
+  exercises     WorkoutSessionExercise[]
+}
+
+model WorkoutSessionExercise {
+  id        String  @id @default(cuid())
+  order     Int
+  notes     String?
+  completed Boolean @default(false)
+
+  sessionId String
+  session   WorkoutSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  exerciseId String
+  exercise   Exercise @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+
+  sets      WorkoutSet[]
+
+  @@unique([sessionId, order])
+}
+
+model WorkoutSet {
+  id          String   @id @default(cuid())
+  setNumber   Int
+  weight      Float    // kg
+  reps        Int
+  rir         Int?     // 0-10
+  rpe         Float?   // 1-10
+  completed   Boolean  @default(false)
+  isWarmup    Boolean  @default(false)
+  notes       String?
+  completedAt DateTime?
+
+  sessionExerciseId String
+  sessionExercise   WorkoutSessionExercise @relation(fields: [sessionExerciseId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionExerciseId, setNumber])
 }

@@ -805,6 +805,318 @@ async function main() {
   });
   console.log('✅ Created settings');
 
+  // Create workout routine templates
+  const exerciseMap: Record<string, string> = {};
+  const allExercises = await prisma.exercise.findMany();
+  for (const ex of allExercises) {
+    exerciseMap[ex.name] = ex.id;
+  }
+
+  const routineTemplates = [
+    {
+      name: 'Push/Pull/Legs - Push A',
+      description: 'Push Day A - Strength focus for chest, shoulders, triceps',
+      type: 'push_pull_legs',
+      isTemplate: true,
+      exercises: [
+        { exerciseName: 'Bench Press', order: 1, sets: 4, reps: '6-8', restTime: 180, rpe: 8.5 },
+        { exerciseName: 'Incline Dumbbell Press', order: 2, sets: 3, reps: '8-10', restTime: 120, rpe: 8 },
+        { exerciseName: 'Overhead Press', order: 3, sets: 3, reps: '6-8', restTime: 150, rpe: 8 },
+        { exerciseName: 'Lateral Raises', order: 4, sets: 4, reps: '12-15', restTime: 90, rpe: 7 },
+        { exerciseName: 'Tricep Pushdowns', order: 5, sets: 3, reps: '10-12', restTime: 90, rpe: 8 },
+        { exerciseName: 'Overhead Tricep Extension', order: 6, sets: 3, reps: '12-15', restTime: 90, rpe: 7 },
+      ],
+    },
+    {
+      name: 'Push/Pull/Legs - Pull A',
+      description: 'Pull Day A - Strength focus for back, biceps, rear delts',
+      type: 'push_pull_legs',
+      isTemplate: true,
+      exercises: [
+        { exerciseName: 'Deadlift', order: 1, sets: 3, reps: '5', restTime: 240, rpe: 9 },
+        { exerciseName: 'Pull-Ups', order: 2, sets: 4, reps: '8-10', restTime: 120, rpe: 8 },
+        { exerciseName: 'Barbell Row', order: 3, sets: 4, reps: '8-10', restTime: 120, rpe: 8 },
+        { exerciseName: 'Face Pulls', order: 4, sets: 3, reps: '15-20', restTime: 60, rpe: 7 },
+        { exerciseName: 'Barbell Curl', order: 5, sets: 3, reps: '10-12', restTime: 90, rpe: 8 },
+        { exerciseName: 'Hammer Curls', order: 6, sets: 3, reps: '12-15', restTime: 90, rpe: 7 },
+      ],
+    },
+    {
+      name: 'Push/Pull/Legs - Legs A',
+      description: 'Leg Day A - Squat focus for quads, glutes, hamstrings',
+      type: 'push_pull_legs',
+      isTemplate: true,
+      exercises: [
+        { exerciseName: 'Back Squat', order: 1, sets: 5, reps: '5', restTime: 240, rpe: 9 },
+        { exerciseName: 'Romanian Deadlift', order: 2, sets: 4, reps: '8-10', restTime: 150, rpe: 8 },
+        { exerciseName: 'Leg Press', order: 3, sets: 3, reps: '10-12', restTime: 120, rpe: 8 },
+        { exerciseName: 'Walking Lunges', order: 4, sets: 3, reps: '12-15', restTime: 90, rpe: 7 },
+        { exerciseName: 'Leg Curls', order: 5, sets: 4, reps: '12-15', restTime: 90, rpe: 8 },
+        { exerciseName: 'Plank', order: 6, sets: 3, reps: '45-60s', restTime: 60, rpe: 8 },
+      ],
+    },
+    {
+      name: 'Upper/Lower - Upper A',
+      description: 'Upper Body A - Balanced push/pull for strength',
+      type: 'upper_lower',
+      isTemplate: true,
+      exercises: [
+        { exerciseName: 'Bench Press', order: 1, sets: 4, reps: '6-8', restTime: 180, rpe: 8.5 },
+        { exerciseName: 'Pull-Ups', order: 2, sets: 4, reps: '8-10', restTime: 120, rpe: 8 },
+        { exerciseName: 'Overhead Press', order: 3, sets: 3, reps: '6-8', restTime: 150, rpe: 8 },
+        { exerciseName: 'Barbell Row', order: 4, sets: 4, reps: '8-10', restTime: 120, rpe: 8 },
+        { exerciseName: 'Lateral Raises', order: 5, sets: 3, reps: '12-15', restTime: 90, rpe: 7 },
+        { exerciseName: 'Face Pulls', order: 6, sets: 3, reps: '15-20', restTime: 60, rpe: 7 },
+        { exerciseName: 'Barbell Curl', order: 7, sets: 3, reps: '10-12', restTime: 90, rpe: 8 },
+        { exerciseName: 'Tricep Pushdowns', order: 8, sets: 3, reps: '10-12', restTime: 90, rpe: 8 },
+      ],
+    },
+    {
+      name: 'Upper/Lower - Lower A',
+      description: 'Lower Body A - Squat and hinge pattern focus',
+      type: 'upper_lower',
+      isTemplate: true,
+      exercises: [
+        { exerciseName: 'Back Squat', order: 1, sets: 4, reps: '6-8', restTime: 240, rpe: 8.5 },
+        { exerciseName: 'Romanian Deadlift', order: 2, sets: 4, reps: '8-10', restTime: 150, rpe: 8 },
+        { exerciseName: 'Leg Press', order: 3, sets: 3, reps: '10-12', restTime: 120, rpe: 8 },
+        { exerciseName: 'Bulgarian Split Squat', order: 4, sets: 3, reps: '10-12', restTime: 90, rpe: 8 },
+        { exerciseName: 'Leg Curls', order: 5, sets: 4, reps: '12-15', restTime: 90, rpe: 8 },
+        { exerciseName: 'Hip Thrusts', order: 6, sets: 3, reps: '10-12', restTime: 120, rpe: 8 },
+        { exerciseName: 'Plank', order: 7, sets: 3, reps: '45-60s', restTime: 60, rpe: 8 },
+      ],
+    },
+    {
+      name: 'Full Body A',
+      description: 'Full Body Workout A - Compound movements for overall strength',
+      type: 'full_body',
+      isTemplate: true,
+      exercises: [
+        { exerciseName: 'Back Squat', order: 1, sets: 3, reps: '6-8', restTime: 240, rpe: 8.5 },
+        { exerciseName: 'Bench Press', order: 2, sets: 3, reps: '6-8', restTime: 180, rpe: 8.5 },
+        { exerciseName: 'Deadlift', order: 3, sets: 3, reps: '5', restTime: 240, rpe: 9 },
+        { exerciseName: 'Overhead Press', order: 4, sets: 3, reps: '6-8', restTime: 150, rpe: 8 },
+        { exerciseName: 'Barbell Row', order: 5, sets: 3, reps: '8-10', restTime: 120, rpe: 8 },
+        { exerciseName: 'Pull-Ups', order: 6, sets: 3, reps: '8-10', restTime: 120, rpe: 8 },
+        { exerciseName: 'Plank', order: 7, sets: 3, reps: '45-60s', restTime: 60, rpe: 8 },
+      ],
+    },
+    {
+      name: 'Full Body B',
+      description: 'Full Body Workout B - Alternate compound movements',
+      type: 'full_body',
+      isTemplate: true,
+      exercises: [
+        { exerciseName: 'Romanian Deadlift', order: 1, sets: 3, reps: '8-10', restTime: 180, rpe: 8.5 },
+        { exerciseName: 'Incline Dumbbell Press', order: 2, sets: 3, reps: '8-10', restTime: 120, rpe: 8 },
+        { exerciseName: 'Pull-Ups', order: 3, sets: 3, reps: '8-10', restTime: 120, rpe: 8 },
+        { exerciseName: 'Overhead Press', order: 4, sets: 3, reps: '6-8', restTime: 150, rpe: 8 },
+        { exerciseName: 'Bulgarian Split Squat', order: 5, sets: 3, reps: '10-12', restTime: 90, rpe: 8 },
+        { exerciseName: 'Face Pulls', order: 6, sets: 3, reps: '15-20', restTime: 60, rpe: 7 },
+        { exerciseName: 'Hanging Leg Raises', order: 7, sets: 3, reps: '10-12', restTime: 90, rpe: 8 },
+      ],
+    },
+  ];
+
+  for (const routine of routineTemplates) {
+    await prisma.workoutRoutine.create({
+      data: {
+        name: routine.name,
+        description: routine.description,
+        type: routine.type,
+        isTemplate: routine.isTemplate,
+        userId: user.id,
+        exercises: {
+          create: routine.exercises.map((ex) => ({
+            order: ex.order,
+            sets: ex.sets,
+            reps: ex.reps,
+            restTime: ex.restTime,
+            rpe: ex.rpe,
+            exerciseId: exerciseMap[ex.exerciseName]!,
+          })),
+        },
+      },
+    });
+    console.log(`✅ Created routine template: ${routine.name}`);
+  }
+
+  // Create a sample active workout session (in progress)
+  const activeSession = await prisma.workoutSession.create({
+    data: {
+      name: 'Push Day - Strength',
+      description: 'Heavy compound focus for chest, shoulders, triceps',
+      date: new Date(),
+      startTime: new Date(Date.now() - 30 * 60 * 1000), // Started 30 minutes ago
+      status: 'active',
+      userId: user.id,
+      routineId: (await prisma.workoutRoutine.findFirst({ where: { name: 'Push/Pull/Legs - Push A' } }))?.id,
+      exercises: {
+        create: [
+          {
+            order: 1,
+            exerciseId: exerciseMap['Bench Press']!,
+            notes: 'Focus on controlled eccentric',
+            sets: {
+              create: [
+                { setNumber: 1, weight: 60, reps: 8, rir: 3, rpe: 7, isWarmup: true, completed: true, completedAt: new Date() },
+                { setNumber: 2, weight: 80, reps: 6, rir: 2, rpe: 8, isWarmup: true, completed: true, completedAt: new Date() },
+                { setNumber: 3, weight: 100, reps: 6, rir: 1, rpe: 9, isWarmup: false, completed: true, completedAt: new Date() },
+                { setNumber: 4, weight: 100, reps: 5, rir: 1, rpe: 9, isWarmup: false, completed: true, completedAt: new Date() },
+                { setNumber: 5, weight: 100, reps: 0, rir: 0, rpe: 0, isWarmup: false, completed: false },
+              ],
+            },
+          },
+          {
+            order: 2,
+            exerciseId: exerciseMap['Incline Dumbbell Press']!,
+            notes: '30 degree incline',
+            sets: {
+              create: [
+                { setNumber: 1, weight: 20, reps: 10, rir: 3, rpe: 7, isWarmup: true, completed: true, completedAt: new Date() },
+                { setNumber: 2, weight: 30, reps: 8, rir: 2, rpe: 8, isWarmup: false, completed: true, completedAt: new Date() },
+                { setNumber: 3, weight: 35, reps: 8, rir: 2, rpe: 8, isWarmup: false, completed: false },
+                { setNumber: 4, weight: 35, reps: 0, rir: 0, rpe: 0, isWarmup: false, completed: false },
+              ],
+            },
+          },
+          {
+            order: 3,
+            exerciseId: exerciseMap['Overhead Press']!,
+            notes: 'Standing, strict form',
+            sets: {
+              create: [
+                { setNumber: 1, weight: 35, reps: 8, rir: 3, rpe: 7, isWarmup: true, completed: true, completedAt: new Date() },
+                { setNumber: 2, weight: 50, reps: 6, rir: 2, rpe: 8, isWarmup: false, completed: false },
+                { setNumber: 3, weight: 50, reps: 0, rir: 0, rpe: 0, isWarmup: false, completed: false },
+              ],
+            },
+          },
+          {
+            order: 4,
+            exerciseId: exerciseMap['Lateral Raises']!,
+            notes: 'Control tempo, no momentum',
+            sets: {
+              create: [
+                { setNumber: 1, weight: 10, reps: 12, rir: 3, rpe: 7, isWarmup: false, completed: false },
+                { setNumber: 2, weight: 10, reps: 0, rir: 0, rpe: 0, isWarmup: false, completed: false },
+                { setNumber: 3, weight: 10, reps: 0, rir: 0, rpe: 0, isWarmup: false, completed: false },
+                { setNumber: 4, weight: 10, reps: 0, rir: 0, rpe: 0, isWarmup: false, completed: false },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  });
+  console.log(`✅ Created active workout session: ${activeSession.name}`);
+
+  // Create completed workout sessions
+  const completedSessions = [
+    {
+      name: 'Push Day - Strength',
+      description: 'Heavy compound focus for chest, shoulders, triceps',
+      date: new Date('2026-11-24T10:00:00'),
+      startTime: new Date('2026-11-24T10:00:00'),
+      endTime: new Date('2026-11-24T11:15:00'),
+      duration: 75,
+      volume: 8420,
+      rpe: 8.5,
+      completed: true,
+      status: 'completed',
+      routineId: (await prisma.workoutRoutine.findFirst({ where: { name: 'Push/Pull/Legs - Push A' } }))?.id,
+      exercises: [
+        { exerciseName: 'Bench Press', order: 1, sets: [{ setNumber: 1, weight: 60, reps: 8, rir: 3, rpe: 7, isWarmup: true }, { setNumber: 2, weight: 80, reps: 6, rir: 2, rpe: 8, isWarmup: true }, { setNumber: 3, weight: 100, reps: 6, rir: 1, rpe: 9, isWarmup: false }, { setNumber: 4, weight: 100, reps: 5, rir: 1, rpe: 9, isWarmup: false }] },
+        { exerciseName: 'Incline Dumbbell Press', order: 2, sets: [{ setNumber: 1, weight: 20, reps: 10, rir: 3, rpe: 7, isWarmup: true }, { setNumber: 2, weight: 30, reps: 8, rir: 2, rpe: 8, isWarmup: false }, { setNumber: 3, weight: 35, reps: 8, rir: 2, rpe: 8, isWarmup: false }] },
+        { exerciseName: 'Overhead Press', order: 3, sets: [{ setNumber: 1, weight: 35, reps: 8, rir: 3, rpe: 7, isWarmup: true }, { setNumber: 2, weight: 50, reps: 6, rir: 2, rpe: 8, isWarmup: false }, { setNumber: 3, weight: 60, reps: 6, rir: 1, rpe: 9, isWarmup: false }] },
+        { exerciseName: 'Lateral Raises', order: 4, sets: [{ setNumber: 1, weight: 12, reps: 12, rir: 3, rpe: 7, isWarmup: false }, { setNumber: 2, weight: 12, reps: 15, rir: 3, rpe: 7, isWarmup: false }, { setNumber: 3, weight: 10, reps: 15, rir: 3, rpe: 7, isWarmup: false }, { setNumber: 4, weight: 10, reps: 12, rir: 3, rpe: 7, isWarmup: false }] },
+        { exerciseName: 'Tricep Pushdowns', order: 5, sets: [{ setNumber: 1, weight: 40, reps: 10, rir: 2, rpe: 8, isWarmup: false }, { setNumber: 2, weight: 40, reps: 10, rir: 2, rpe: 8, isWarmup: false }, { setNumber: 3, weight: 40, reps: 8, rir: 3, rpe: 8, isWarmup: false }] },
+        { exerciseName: 'Overhead Tricep Extension', order: 6, sets: [{ setNumber: 1, weight: 20, reps: 12, rir: 3, rpe: 7, isWarmup: false }, { setNumber: 2, weight: 20, reps: 12, rir: 3, rpe: 7, isWarmup: false }, { setNumber: 3, weight: 18, reps: 15, rir: 3, rpe: 7, isWarmup: false }] },
+      ],
+    },
+    {
+      name: 'Pull Day - Hypertrophy',
+      description: 'Volume focus for back and biceps',
+      date: new Date('2026-11-22T10:00:00'),
+      startTime: new Date('2026-11-22T10:00:00'),
+      endTime: new Date('2026-11-22T11:08:00'),
+      duration: 68,
+      volume: 7180,
+      rpe: 8,
+      completed: true,
+      status: 'completed',
+      routineId: (await prisma.workoutRoutine.findFirst({ where: { name: 'Push/Pull/Legs - Pull A' } }))?.id,
+      exercises: [
+        { exerciseName: 'Deadlift', order: 1, sets: [{ setNumber: 1, weight: 100, reps: 5, rir: 3, rpe: 7, isWarmup: true }, { setNumber: 2, weight: 120, reps: 5, rir: 2, rpe: 8, isWarmup: true }, { setNumber: 3, weight: 140, reps: 5, rir: 1, rpe: 9, isWarmup: false }] },
+        { exerciseName: 'Pull-Ups', order: 2, sets: [{ setNumber: 1, weight: 0, reps: 10, rir: 2, rpe: 8, isWarmup: false }, { setNumber: 2, weight: 0, reps: 8, rir: 2, rpe: 8, isWarmup: false }, { setNumber: 3, weight: 0, reps: 8, rir: 2, rpe: 8, isWarmup: false }, { setNumber: 4, weight: 0, reps: 6, rir: 3, rpe: 8, isWarmup: false }] },
+        { exerciseName: 'Barbell Row', order: 3, sets: [{ setNumber: 1, weight: 60, reps: 8, rir: 3, rpe: 7, isWarmup: true }, { setNumber: 2, weight: 80, reps: 8, rir: 2, rpe: 8, isWarmup: false }, { setNumber: 3, weight: 80, reps: 8, rir: 2, rpe: 8, isWarmup: false }, { setNumber: 4, weight: 75, reps: 10, rir: 2, rpe: 8, isWarmup: false }] },
+        { exerciseName: 'Face Pulls', order: 4, sets: [{ setNumber: 1, weight: 20, reps: 15, rir: 3, rpe: 7, isWarmup: false }, { setNumber: 2, weight: 20, reps: 18, rir: 3, rpe: 7, isWarmup: false }, { setNumber: 3, weight: 18, reps: 20, rir: 3, rpe: 7, isWarmup: false }] },
+        { exerciseName: 'Barbell Curl', order: 5, sets: [{ setNumber: 1, weight: 30, reps: 10, rir: 2, rpe: 8, isWarmup: false }, { setNumber: 2, weight: 30, reps: 10, rir: 2, rpe: 8, isWarmup: false }, { setNumber: 3, weight: 30, reps: 8, rir: 3, rpe: 8, isWarmup: false }] },
+        { exerciseName: 'Hammer Curls', order: 6, sets: [{ setNumber: 1, weight: 16, reps: 12, rir: 3, rpe: 7, isWarmup: false }, { setNumber: 2, weight: 16, reps: 12, rir: 3, rpe: 7, isWarmup: false }, { setNumber: 3, weight: 14, reps: 15, rir: 3, rpe: 7, isWarmup: false }] },
+      ],
+    },
+    {
+      name: 'Leg Day - Squat Focus',
+      description: 'Heavy squats with accessory work',
+      date: new Date('2026-11-20T10:00:00'),
+      startTime: new Date('2026-11-20T10:00:00'),
+      endTime: new Date('2026-11-20T11:22:00'),
+      duration: 82,
+      volume: 9650,
+      rpe: 9,
+      completed: true,
+      status: 'completed',
+      routineId: (await prisma.workoutRoutine.findFirst({ where: { name: 'Push/Pull/Legs - Legs A' } }))?.id,
+      exercises: [
+        { exerciseName: 'Back Squat', order: 1, sets: [{ setNumber: 1, weight: 60, reps: 5, rir: 3, rpe: 7, isWarmup: true }, { setNumber: 2, weight: 100, reps: 5, rir: 2, rpe: 8, isWarmup: true }, { setNumber: 3, weight: 120, reps: 5, rir: 1, rpe: 9, isWarmup: false }, { setNumber: 4, weight: 120, reps: 5, rir: 1, rpe: 9, isWarmup: false }, { setNumber: 5, weight: 120, reps: 4, rir: 0, rpe: 10, isWarmup: false }] },
+        { exerciseName: 'Romanian Deadlift', order: 2, sets: [{ setNumber: 1, weight: 80, reps: 8, rir: 3, rpe: 7, isWarmup: true }, { setNumber: 2, weight: 100, reps: 8, rir: 2, rpe: 8, isWarmup: false }, { setNumber: 3, weight: 100, reps: 8, rir: 2, rpe: 8, isWarmup: false }, { setNumber: 4, weight: 100, reps: 8, rir: 2, rpe: 8, isWarmup: false }] },
+        { exerciseName: 'Leg Press', order: 3, sets: [{ setNumber: 1, weight: 140, reps: 10, rir: 3, rpe: 7, isWarmup: true }, { setNumber: 2, weight: 180, reps: 10, rir: 2, rpe: 8, isWarmup: false }, { setNumber: 3, weight: 180, reps: 8, rir: 3, rpe: 8, isWarmup: false }] },
+        { exerciseName: 'Walking Lunges', order: 4, sets: [{ setNumber: 1, weight: 20, reps: 12, rir: 3, rpe: 7, isWarmup: false }, { setNumber: 2, weight: 20, reps: 12, rir: 3, rpe: 7, isWarmup: false }, { setNumber: 3, weight: 20, reps: 10, rir: 3, rpe: 7, isWarmup: false }] },
+        { exerciseName: 'Leg Curls', order: 5, sets: [{ setNumber: 1, weight: 50, reps: 12, rir: 2, rpe: 8, isWarmup: false }, { setNumber: 2, weight: 50, reps: 12, rir: 2, rpe: 8, isWarmup: false }, { setNumber: 3, weight: 50, reps: 10, rir: 3, rpe: 8, isWarmup: false }, { setNumber: 4, weight: 45, reps: 12, rir: 3, rpe: 7, isWarmup: false }] },
+        { exerciseName: 'Plank', order: 6, sets: [{ setNumber: 1, weight: 0, reps: 60, rir: 0, rpe: 8, isWarmup: false }, { setNumber: 2, weight: 0, reps: 45, rir: 0, rpe: 8, isWarmup: false }, { setNumber: 3, weight: 0, reps: 45, rir: 0, rpe: 8, isWarmup: false }] },
+      ],
+    },
+  ];
+
+  for (const session of completedSessions) {
+    await prisma.workoutSession.create({
+      data: {
+        name: session.name,
+        description: session.description,
+        date: session.date,
+        startTime: session.startTime,
+        endTime: session.endTime,
+        duration: session.duration,
+        volume: session.volume,
+        rpe: session.rpe,
+        completed: session.completed,
+        status: session.status,
+        userId: user.id,
+        routineId: session.routineId,
+        exercises: {
+          create: session.exercises.map((ex) => ({
+            order: ex.order,
+            exerciseId: exerciseMap[ex.exerciseName]!,
+            notes: '',
+            sets: {
+              create: ex.sets.map((s) => ({
+                setNumber: s.setNumber,
+                weight: s.weight,
+                reps: s.reps,
+                rir: s.rir,
+                rpe: s.rpe,
+                isWarmup: s.isWarmup ?? false,
+                completed: true,
+                completedAt: new Date(session.date.getTime() + s.setNumber * 60000),
+              })),
+            },
+          })),
+        },
+      },
+    });
+    console.log(`✅ Created completed session: ${session.name}`);
+  }
+
   console.log('🎉 Seeding completed!');
 }
 

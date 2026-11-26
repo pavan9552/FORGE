@@ -8,3 +8,4 @@ export * from './lifestyle';
 export * from './cardio';
 export * from './record';
 export * from './settings';
+export * from './workout-routine';
