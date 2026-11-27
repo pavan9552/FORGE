@@ -78,4 +78,69 @@ export const photoService = {
       byType: byType.reduce((acc, t) => ({ ...acc, [t.type]: t._count.type }), {}),
     };
   },
+
+  // Body Transformation Dashboard
+  async getTimeline(userId: string, startDate?: Date, endDate?: Date) {
+    const where: Prisma.ProgressPhotoWhereInput = { userId };
+    if (startDate || endDate) {
+      where.date = {
+        ...(startDate ? { gte: startDate } : {}),
+        ...(endDate ? { lte: endDate } : {}),
+      };
+    }
+
+    const photos = await prisma.progressPhoto.findMany({
+      where,
+      orderBy: { date: 'asc' },
+      select: {
+        id: true,
+        type: true,
+        label: true,
+        url: true,
+        thumbnailUrl: true,
+        date: true,
+        weight: true,
+        bodyFat: true,
+        tags: true,
+      },
+    });
+
+    // Group by date
+    const grouped: Record<string, typeof photos> = {};
+    for (const photo of photos) {
+      const dateKey = photo.date.toISOString().split('T')[0];
+      if (!grouped[dateKey]) grouped[dateKey] = [];
+      grouped[dateKey].push(photo);
+    }
+
+    return Object.entries(grouped)
+      .sort(([a], [b]) => b.localeCompare(a))
+      .map(([date, photos]) => ({ date, photos }));
+  },
+
+  async getComparisonPhotos(userId: string, type: string, fromDate: Date, toDate: Date) {
+    const [fromPhoto, toPhoto] = await Promise.all([
+      prisma.progressPhoto.findFirst({
+        where: { userId, type, date: { lte: fromDate } },
+        orderBy: { date: 'desc' },
+      }),
+      prisma.progressPhoto.findFirst({
+        where: { userId, type, date: { lte: toDate } },
+        orderBy: { date: 'desc' },
+      }),
+    ]);
+
+    return { from: fromPhoto, to: toPhoto };
+  },
+
+  async getAvailableTypes(userId: string) {
+    const types = await prisma.progressPhoto.findMany({
+      where: { userId },
+      distinct: ['type'],
+      select: { type: true, label: true },
+      orderBy: { type: 'asc' },
+    });
+
+    return types.map(t => ({ type: t.type, label: t.label || t.type.charAt(0).toUpperCase() + t.type.slice(1) }));
+  },
 };

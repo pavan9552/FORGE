@@ -487,11 +487,11 @@ async function main() {
 
   // Create sample cardio sessions
   const cardioSessions = [
-    { type: 'running', name: 'Morning Run', date: new Date('2026-11-24T06:30:00'), duration: 2700, distance: 7.2, calories: 580, avgHeartRate: 148, maxHeartRate: 168, pace: '6:15', completed: true },
-    { type: 'cycling', name: 'Evening Ride', date: new Date('2026-11-22T18:00:00'), duration: 3600, distance: 22.5, calories: 520, avgHeartRate: 135, maxHeartRate: 158, pace: '15.5 mph', completed: true },
-    { type: 'rowing', name: 'HIIT Rowing', date: new Date('2026-11-20T07:00:00'), duration: 1500, distance: 5.0, calories: 340, avgHeartRate: 162, maxHeartRate: 178, pace: '2:00/500m', completed: true },
-    { type: 'running', name: 'Long Run', date: new Date('2026-11-18T06:00:00'), duration: 4500, distance: 13.5, calories: 1020, avgHeartRate: 142, maxHeartRate: 165, pace: '5:33', completed: false },
-    { type: 'cycling', name: 'Hill Intervals', date: new Date('2026-11-16T18:00:00'), duration: 2400, distance: 15.2, calories: 480, avgHeartRate: 155, maxHeartRate: 172, pace: '14.2 mph', completed: true },
+    { type: 'running', name: 'Morning Run', date: new Date('2026-11-24T06:30:00'), duration: 2700, distance: 7.2, calories: 580, avgHeartRate: 148, maxHeartRate: 168, pace: 6.25, completed: true },
+    { type: 'cycling', name: 'Evening Ride', date: new Date('2026-11-22T18:00:00'), duration: 3600, distance: 22.5, calories: 520, avgHeartRate: 135, maxHeartRate: 158, pace: 3.87, completed: true },
+    { type: 'rowing', name: 'HIIT Rowing', date: new Date('2026-11-20T07:00:00'), duration: 1500, distance: 5.0, calories: 340, avgHeartRate: 162, maxHeartRate: 178, pace: 2.0, completed: true },
+    { type: 'running', name: 'Long Run', date: new Date('2026-11-18T06:00:00'), duration: 4500, distance: 13.5, calories: 1020, avgHeartRate: 142, maxHeartRate: 165, pace: 5.55, completed: false },
+    { type: 'cycling', name: 'Hill Intervals', date: new Date('2026-11-16T18:00:00'), duration: 2400, distance: 15.2, calories: 480, avgHeartRate: 155, maxHeartRate: 172, pace: 3.95, completed: true },
   ];
 
   for (const cs of cardioSessions) {

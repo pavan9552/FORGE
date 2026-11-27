@@ -10,6 +10,18 @@ export async function GET(request: NextRequest) {
     const limit = searchParams.get('limit') ? parseInt(searchParams.get('limit')!) : undefined;
     const startDate = searchParams.get('startDate');
     const endDate = searchParams.get('endDate');
+    const stats = searchParams.get('stats');
+    const typeBreakdown = searchParams.get('typeBreakdown');
+
+    if (stats === 'weekly') {
+      const data = await lifestyleService.getWeeklySteps(userId);
+      return NextResponse.json(data);
+    }
+
+    if (stats === 'monthly') {
+      const data = await lifestyleService.getMonthlySteps(userId);
+      return NextResponse.json(data);
+    }
 
     if (date) {
       const entry = await lifestyleService.getTodaySteps(userId, new Date(date));

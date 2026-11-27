@@ -45,6 +45,86 @@ export const lifestyleService = {
     });
   },
 
+  async getStepsStats(userId: string, startDate?: Date, endDate?: Date) {
+    const where: Prisma.StepsEntryWhereInput = { userId };
+    if (startDate || endDate) {
+      where.date = {
+        ...(startDate ? { gte: startDate } : {}),
+        ...(endDate ? { lte: endDate } : {}),
+      };
+    }
+
+    const entries = await prisma.stepsEntry.findMany({
+      where,
+      orderBy: { date: 'asc' },
+      select: { date: true, steps: true, goal: true },
+    });
+
+    if (entries.length === 0) {
+      return {
+        totalSteps: 0,
+        avgSteps: 0,
+        totalDays: 0,
+        daysOverGoal: 0,
+        bestDay: null,
+        weeklyAvg: 0,
+        trend: 'stable' as 'up' | 'down' | 'stable',
+      };
+    }
+
+    const totalSteps = entries.reduce((a, e) => a + e.steps, 0);
+    const avgSteps = Math.round(totalSteps / entries.length);
+    const daysOverGoal = entries.filter(e => e.steps >= e.goal).length;
+    const bestDay = entries.reduce((a, e) => e.steps > (a?.steps ?? 0) ? e : a, entries[0]);
+
+    // Weekly average (last 7 days)
+    const sevenDaysAgo = new Date();
+    sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+    const lastWeek = entries.filter(e => e.date >= sevenDaysAgo);
+    const weeklyAvg = lastWeek.length > 0
+      ? Math.round(lastWeek.reduce((a, e) => a + e.steps, 0) / lastWeek.length)
+      : 0;
+
+    // Trend analysis (compare first half vs second half)
+    const mid = Math.floor(entries.length / 2);
+    const firstHalf = entries.slice(0, mid);
+    const secondHalf = entries.slice(mid);
+    const firstAvg = firstHalf.length > 0
+      ? firstHalf.reduce((a, e) => a + e.steps, 0) / firstHalf.length
+      : 0;
+    const secondAvg = secondHalf.length > 0
+      ? secondHalf.reduce((a, e) => a + e.steps, 0) / secondHalf.length
+      : 0;
+
+    let trend: 'up' | 'down' | 'stable' = 'stable';
+    if (secondAvg > firstAvg * 1.05) trend = 'up';
+    else if (secondAvg < firstAvg * 0.95) trend = 'down';
+
+    return {
+      totalSteps,
+      avgSteps,
+      totalDays: entries.length,
+      daysOverGoal,
+      bestDay: bestDay ? { date: bestDay.date, steps: bestDay.steps } : null,
+      weeklyAvg,
+      trend,
+    };
+  },
+
+  async getWeeklySteps(userId: string) {
+    const startOfWeek = new Date();
+    startOfWeek.setDate(startOfWeek.getDate() - startOfWeek.getDay());
+    startOfWeek.setHours(0, 0, 0, 0);
+    return this.getStepsStats(userId, startOfWeek);
+  },
+
+  async getMonthlySteps(userId: string) {
+    const startOfMonth = new Date();
+    startOfMonth.setDate(1);
+    startOfMonth.setHours(0, 0, 0, 0);
+    return this.getStepsStats(userId, startOfMonth);
+  },
+
   // Water
   async getWater(userId: string, options?: {
     startDate?: Date;

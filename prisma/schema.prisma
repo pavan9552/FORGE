@@ -237,15 +237,21 @@ model ProgressPhoto {
 
 model CardioSession {
   id            String   @id @default(cuid())
-  type          String   // running, cycling, rowing, swimming, walking, hiit, other
+  type          String   // walking, running, treadmill, incline_walking, cycling, stationary_cycling, stair_climber, elliptical, rowing, swimming, hiit, custom
   name          String?
   date          DateTime @default(now())
   duration      Int      // seconds
   distance      Float?   // km
+  speed         Float?   // km/h
+  pace          Float?   // min/km (computed from speed)
+  incline       Float?   // percentage (treadmill)
+  resistance    Int?     // level (stationary bike, elliptical, rower)
   calories      Int?
+  estimatedCalories Int? // calculated from formula if not provided
   avgHeartRate  Int?     // bpm
   maxHeartRate  Int?     // bpm
-  pace          String?  // min/km or min/500m
+  minHeartRate  Int?     // bpm
+  avgPace       Float?   // min/km
   notes         String?
   completed     Boolean  @default(false)
   createdAt     DateTime @default(now())

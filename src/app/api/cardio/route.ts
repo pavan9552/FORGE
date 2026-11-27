@@ -10,6 +10,23 @@ export async function GET(request: NextRequest) {
     const limit = searchParams.get('limit') ? parseInt(searchParams.get('limit')!) : undefined;
     const startDate = searchParams.get('startDate');
     const endDate = searchParams.get('endDate');
+    const stats = searchParams.get('stats');
+    const typeBreakdown = searchParams.get('typeBreakdown');
+
+    if (stats === 'weekly') {
+      const data = await cardioService.getWeeklyStats(userId);
+      return NextResponse.json(data);
+    }
+
+    if (stats === 'monthly') {
+      const data = await cardioService.getMonthlyStats(userId);
+      return NextResponse.json(data);
+    }
+
+    if (typeBreakdown === 'true') {
+      const data = await cardioService.getTypeBreakdown(userId, startDate ? new Date(startDate) : undefined, endDate ? new Date(endDate) : undefined);
+      return NextResponse.json(data);
+    }
 
     const sessions = await cardioService.getAll(userId, {
       type: type ?? undefined,
@@ -25,7 +42,9 @@ export async function POST(request: NextRequest) {
   return withUser(request, async (userId) => {
     try {
       const body = await request.json();
-      const session = await cardioService.create(userId, body);
+      // Get user weight for calorie estimation
+      const user = await prisma.user.findUnique({ where: { id: userId } });
+      const session = await cardioService.create(userId, { ...body, userWeight: user?.weight ?? undefined });
       return NextResponse.json(session, { status: 201 });
     } catch (error) {
       console.error('Error creating cardio session:', error);

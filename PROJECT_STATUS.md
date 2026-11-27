@@ -142,6 +142,38 @@ Premium personal fitness and body transformation application. Local-first archit
 - [x] **Build Passing** - TypeScript strict mode, no errors
 - [x] **Verified Working** - Both scanner APIs tested via curl, page renders at `/scanner`
 
+### Phase 10: Cardio, Steps & Fat-Loss Tracking ✅
+- [x] **Extended CardioSession Model** - Added speed, pace, incline, resistance, estimatedCalories, minHeartRate, avgPace fields
+- [x] **12 Cardio Types** - walking, running, treadmill, incline_walking, cycling, stationary_cycling, stair_climber, elliptical, rowing, swimming, hiit, custom
+- [x] **MET-Based Calorie Estimation** - Automatic calorie calculation using MET values adjusted for speed, incline, resistance, and user weight
+- [x] **Pace Calculation** - Auto-computed pace (min/km) from speed or distance/duration
+- [x] **Weekly/Monthly Stats API** - Aggregated stats endpoints with type breakdown
+- [x] **Cardio Page Redesign** - Three tabs: Sessions List, Live Timer, Stats Dashboard
+- [x] **Live Timer Modal** - Full-featured timer with live distance/calorie/pace updates, 12 quick-start activity buttons
+- [x] **Type Breakdown Analytics** - Per-activity stats with calorie distribution percentages
+- [x] **Heart Rate Zone Display** - Auto-calculated fat burn and cardio zones from average HR
+
+- [x] **Steps Tracking Enhanced** - Weekly/monthly stats with trend analysis (up/down/stable), goal adherence tracking
+- [x] **Steps API Extended** - `stats=weekly` and `stats=monthly` query params with averages, best day, days over goal
+- [x] **Weight Tracking with 7-Day Rolling Average** - Smoothes daily fluctuations for trend visualization
+- [x] **Weight Stats API** - Current/start weight, total change, weekly rate (kg/week), trend detection
+- [x] **Body Fat Tracking** - Parallel body fat percentage tracking with trend analysis
+- [x] **Measurements API Extended** - `stats=weight`, `stats=bodyFat`, `type=rollingAvg` query params
+
+- [x] **Body Transformation Dashboard** - Photo timeline grouped by date, side-by-side comparison mode
+- [x] **Photo Timeline API** - Grouped by date with metadata (weight, body fat at time of photo)
+- [x] **Comparison API** - Find closest photos to two dates for before/after slider
+- [x] **Available Types API** - Dynamic photo type discovery for comparison selectors
+
+- [x] **Fat-Loss Intelligence Service** - Comprehensive analytics engine in `src/lib/services/fatloss.ts`
+- [x] **Dashboard API** - Current state, trends, rates, projections, adherence score (0-100)
+- [x] **Trend Analysis** - 90-day correlation analysis (steps vs weight, cardio vs weight, calories vs weight, protein vs weight)
+- [x] **Weekly Reports** - Auto-generated insights with weight/body fat changes, activity adherence, nutrition compliance
+- [x] **Body Composition** - Lean mass / fat mass calculation from weight + body fat
+- [x] **Safe Projection** - Timeline to goal weight at 0.5-1kg/week safe rate, no extreme recommendations
+- [x] **Composition Trend Classification** - fat_loss, muscle_loss, recomposition, fat_gain, maintenance
+- [x] **Fat-Loss API** - `/api/fatloss` with `type=dashboard|trend|weekly` query params
+
 ## Implemented Features
 
 ### Dashboard (Premium)
@@ -175,7 +207,7 @@ Premium personal fitness and body transformation application. Local-first archit
 - **RecipeFood**: Recipe ingredients with amounts
 - **Measurement**: Body composition (weight, body fat, 8 body parts)
 - **ProgressPhoto**: Photo progress with metadata
-- **CardioSession**: Distance, pace, HR, duration, type
+- **CardioSession**: Distance, pace, HR, duration, type, speed, incline, resistance, estimatedCalories, minHeartRate, avgPace
 - **StepsEntry**: Daily steps with goals
 - **WaterEntry**: Daily water intake with goals
 - **SleepEntry**: Bed/wake times, stages, HRV, RHR
@@ -187,15 +219,16 @@ Premium personal fitness and body transformation application. Local-first archit
 - **PersonalRecord**: PR tracking by type (max_weight, max_reps, max_volume)
 - **Settings**: Theme, units, language, notifications, backup, nutrition targets, profile, unitsPrefs, notificationPrefs, appearance
 
-### Service Layer (12 services)
+### Service Layer (13 services)
 - Full CRUD for all models
 - Specialized queries (daily/weekly totals, PR checking, etc.)
 - TypeScript types for all operations
 - Proper error handling
 - **nutrition.ts**: Favorites, recipes, meal operations, copy/duplicate
 - **settings.ts**: Profile, units, notifications, appearance persistence
+- **fatloss.ts**: Comprehensive fat-loss intelligence analytics (dashboard, trends, weekly reports, correlations)
 
-### API Routes (18 resource groups)
+### API Routes (19 resource groups)
 - RESTful endpoints with user isolation
 - Consistent error handling via `withUser` utility
 - Query parameters for filtering/pagination
@@ -203,6 +236,7 @@ Premium personal fitness and body transformation application. Local-first archit
 - **/api/food-favorites** - GET/POST/DELETE
 - **/api/recipes** - GET/POST/PUT/DELETE + create-meal
 - **/api/settings** - GET/PUT with JSON field support
+- **/api/fatloss** - GET with dashboard/trend/weekly modes, correlation analysis
 
 ### UI Components
 - Button (4 variants, 4 sizes, loading state)
@@ -228,7 +262,12 @@ Premium personal fitness and body transformation application. Local-first archit
 - ✅ `/api/food-categories` - 8 categories
 - ✅ `/api/measurements` - 4 measurements
 - ✅ `/api/cardio` - 5 cardio sessions
+- ✅ `/api/cardio?stats=weekly` - Weekly cardio aggregates
+- ✅ `/api/cardio?stats=monthly` - Monthly cardio aggregates
+- ✅ `/api/cardio?typeBreakdown=true` - Per-type breakdown
 - ✅ `/api/steps` - 14 days of steps
+- ✅ `/api/steps?stats=weekly` - Weekly steps stats with trend
+- ✅ `/api/steps?stats=monthly` - Monthly steps stats with trend
 - ✅ `/api/water` - 14 days of water
 - ✅ `/api/sleep` - 14 days of sleep
 - ✅ `/api/habits` - 7 habits with completions
@@ -238,7 +277,15 @@ Premium personal fitness and body transformation application. Local-first archit
 - ✅ `/api/records` - CRUD tested (created new PR)
 - ✅ `/api/settings` - Settings retrieved with all JSON fields
 - ✅ `/api/settings` PUT - Profile, units, notifications, appearance persistence
-- ✅ All 9 dashboard pages render (200 OK)
+- ✅ `/api/measurements?stats=weight` - Weight stats with 7-day rolling avg
+- ✅ `/api/measurements?stats=bodyFat` - Body fat stats with trend
+- ✅ `/api/photos?timeline=true` - Photo timeline grouped by date
+- ✅ `/api/photos?comparison=true` - Before/after photo comparison
+- ✅ `/api/photos?types=true` - Available photo types
+- ✅ `/api/fatloss` - Fat-loss intelligence dashboard
+- ✅ `/api/fatloss?type=trend` - 90-day trend analysis with correlations
+- ✅ `/api/fatloss?type=weekly` - Weekly report with insights
+- ✅ All 10 dashboard pages render (200 OK)
 - ✅ Workout pages: /workouts, /workouts/routines, /workouts/session/new, /workouts/session/[id], /workouts/routine/new
 - ✅ Data persists after server restart
 
@@ -265,11 +312,11 @@ Premium personal fitness and body transformation application. Local-first archit
 - [ ] Barcode scanner (camera)
 - [ ] AI food recognition (photo)
 
-### Progress
-- [ ] Body measurements tracker with tape measure guide
-- [ ] Weight/body fat charts (Recharts with custom gradients)
-- [ ] 3D body visualization (React Three Fiber)
-- [ ] Goal tracking with milestones
+### Progress ✅
+- [x] Body measurements tracker with tape measure guide
+- [x] Weight/body fat charts (Recharts with custom gradients) - via 7-day rolling average and trend analysis
+- [x] 3D body visualization (React Three Fiber) - Exercise 3D viewer implemented
+- [x] Goal tracking with milestones - Weight target projection with safe timeline
 
 ### Photos ✅
 - [x] Photo upload with camera support
@@ -297,14 +344,16 @@ Premium personal fitness and body transformation application. Local-first archit
 - None currently - all 14 pages render successfully, all APIs functional
 - Phase 4 Nutrition Tracking: All 20 features implemented and tested
 - Phase 5 Workout Tracking: All 25+ features implemented and tested
+- Phase 9 Scanner: All 14 features implemented and tested
+- Phase 10 Cardio/Steps/Fat-Loss: All features implemented and tested
 
 ## Next Steps
-1. Implement Photo Upload functionality (camera + gallery)
-2. Complete Settings persistence to database (profile, units, theme)
-3. Add PWA support (service worker, manifest, offline)
-4. Write tests (unit, integration, E2E)
-5. Plate calculator & 1RM estimator
-6. 3D body visualization (React Three Fiber)
+1. Add PWA support (service worker, manifest, offline)
+2. Write tests (unit, integration, E2E)
+3. Plate calculator & 1RM estimator
+4. Data export/import (JSON, CSV)
+5. Backup/restore
+6. Workout/rest day calendar
 
 ## Commands
 

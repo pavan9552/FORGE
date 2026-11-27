@@ -9,6 +9,24 @@ export async function GET(request: NextRequest) {
     const limit = searchParams.get('limit') ? parseInt(searchParams.get('limit')!) : undefined;
     const startDate = searchParams.get('startDate');
     const endDate = searchParams.get('endDate');
+    const stats = searchParams.get('stats');
+    const type = searchParams.get('type'); // weight, bodyFat
+
+    if (stats === 'weight') {
+      const data = await measurementService.getWeightStats(userId, startDate ? new Date(startDate) : undefined, endDate ? new Date(endDate) : undefined);
+      return NextResponse.json(data);
+    }
+
+    if (stats === 'bodyFat') {
+      const data = await measurementService.getBodyFatStats(userId, startDate ? new Date(startDate) : undefined, endDate ? new Date(endDate) : undefined);
+      return NextResponse.json(data);
+    }
+
+    if (type === 'rollingAvg') {
+      const days = searchParams.get('days') ? parseInt(searchParams.get('days')!) : 7;
+      const data = await measurementService.getWeightRollingAverage(userId, days);
+      return NextResponse.json({ rollingAvg: data });
+    }
 
     const measurements = await measurementService.getAll(userId, {
       take: limit,

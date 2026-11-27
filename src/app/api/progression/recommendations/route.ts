@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withUser } from '@/lib/api-utils';
 import { analyzeProgression, getAllExerciseProgressions } from '@/lib/services/progression';
+import { headers } from 'next/headers';
 
 export async function GET(request: NextRequest) {
+  // Force dynamic by reading headers
+  headers();
   return withUser(request, async (userId) => {
     try {
       const { searchParams } = new URL(request.url);

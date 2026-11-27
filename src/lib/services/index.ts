@@ -10,3 +10,4 @@ export * from './record';
 export * from './settings';
 export * from './workout-routine';
 export * from './progression';
+export * from './fatloss';

@@ -75,43 +75,56 @@ export const nutritionService = {
   },
 
   // Daily totals
-  async getDailyTotals(userId: string, date: Date) {
-    const meals = await this.getMealsByDate(userId, date);
-    return meals.reduce(
-      (acc, meal) => ({
-        calories: acc.calories + meal.calories,
-        protein: acc.protein + meal.protein,
-        carbs: acc.carbs + meal.carbs,
-        fat: acc.fat + meal.fat,
-        fiber: acc.fiber + (meal.fiber ?? 0),
-      }),
-      { calories: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 }
-    );
+  async getDailyTotals(userId: string, startDate: Date, endDate?: Date) {
+    if (endDate) {
+      const meals = await prisma.meal.findMany({
+        where: { userId, date: { gte: startDate, lte: endDate } },
+        select: { date: true, calories: true, protein: true, carbs: true, fat: true, fiber: true },
+      });
+
+      return meals.map(meal => ({
+        date: meal.date,
+        calories: meal.calories,
+        protein: meal.protein,
+        carbs: meal.carbs,
+        fat: meal.fat,
+        fiber: meal.fiber ?? 0,
+      }));
+    }
+
+    const meals = await this.getMealsByDate(userId, startDate);
+    return [{
+      date: startDate,
+      calories: meals.reduce((a, m) => a + m.calories, 0),
+      protein: meals.reduce((a, m) => a + m.protein, 0),
+      carbs: meals.reduce((a, m) => a + m.carbs, 0),
+      fat: meals.reduce((a, m) => a + m.fat, 0),
+      fiber: meals.reduce((a, m) => a + (m.fiber ?? 0), 0),
+    }];
   },
 
-  async getWeeklyTotals(userId: string, startDate: Date) {
+  async getWeeklyTotals(userId: string) {
+    const startDate = new Date();
+    startDate.setDate(startDate.getDate() - startDate.getDay());
+    startDate.setHours(0, 0, 0, 0);
     const endDate = new Date(startDate);
     endDate.setDate(endDate.getDate() + 6);
     endDate.setHours(23, 59, 59, 999);
 
     const meals = await prisma.meal.findMany({
       where: { userId, date: { gte: startDate, lte: endDate } },
-      select: { date: true, calories: true, protein: true, carbs: true, fat: true, fiber: true },
+      select: { calories: true, protein: true, carbs: true, fat: true, fiber: true },
     });
 
-    const dailyMap = new Map<string, { calories: number; protein: number; carbs: number; fat: number; fiber: number }>();
+    let totalCalories = 0, totalProtein = 0, totalCarbs = 0, totalFat = 0, totalFiber = 0;
     for (const meal of meals) {
-      const key = meal.date.toISOString().split('T')[0];
-      const existing = dailyMap.get(key) ?? { calories: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 };
-      dailyMap.set(key, {
-        calories: existing.calories + meal.calories,
-        protein: existing.protein + meal.protein,
-        carbs: existing.carbs + meal.carbs,
-        fat: existing.fat + meal.fat,
-        fiber: existing.fiber + (meal.fiber ?? 0),
-      });
+      totalCalories += meal.calories;
+      totalProtein += meal.protein;
+      totalCarbs += meal.carbs;
+      totalFat += meal.fat;
+      totalFiber += meal.fiber ?? 0;
     }
-    return dailyMap;
+    return { calories: totalCalories, protein: totalProtein, carbs: totalCarbs, fat: totalFat, fiber: totalFiber };
   },
 
   // Foods

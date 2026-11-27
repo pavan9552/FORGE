@@ -19,8 +19,30 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const type = searchParams.get('type') ?? undefined;
     const limit = searchParams.get('limit') ? parseInt(searchParams.get('limit')!) : undefined;
+    const startDate = searchParams.get('startDate');
+    const endDate = searchParams.get('endDate');
+    const timeline = searchParams.get('timeline');
+    const comparison = searchParams.get('comparison');
+    const types = searchParams.get('types');
+    const fromDate = searchParams.get('fromDate');
+    const toDate = searchParams.get('toDate');
 
-    const photos = await photoService.getAll(userId, { type, take: limit });
+    if (timeline === 'true') {
+      const data = await photoService.getTimeline(userId, startDate ? new Date(startDate) : undefined, endDate ? new Date(endDate) : undefined);
+      return NextResponse.json(data);
+    }
+
+    if (comparison === 'true' && type && fromDate && toDate) {
+      const data = await photoService.getComparisonPhotos(userId, type, new Date(fromDate), new Date(toDate));
+      return NextResponse.json(data);
+    }
+
+    if (types === 'true') {
+      const data = await photoService.getAvailableTypes(userId);
+      return NextResponse.json(data);
+    }
+
+    const photos = await photoService.getAll(userId, { type, take: limit, startDate: startDate ? new Date(startDate) : undefined, endDate: endDate ? new Date(endDate) : undefined });
     return NextResponse.json(photos);
   });
 }
