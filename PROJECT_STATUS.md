@@ -253,6 +253,31 @@ Premium personal fitness and body transformation application. Local-first archit
 - [x] **Insufficient Data Handling** - Returns null trends, empty arrays with metadata instead of crashing
 - [x] **Build Passing** - TypeScript strict mode, no errors, all dynamic routes properly configured
 
+### Phase 13: Settings, Personalization & Data Management ✅
+- [x] **Extended Settings Model** - Added nutrition targets (calories, protein, carbs, fat, fiber), weight/step/water/sleep goals, workout/exercise progression preferences
+- [x] **Comprehensive Settings UI** - `/src/app/(dashboard)/settings/page.tsx` with 7 sections:
+  - **Profile** - Name, email, height, weight, age, gender, activity level, goal with auto-calculated BMI/BMR/TDEE
+  - **Units & Measures** - Weight (kg/lbs), height (cm/ft-in), distance (km/mi), energy (kcal/kJ), temperature (°C/°F)
+  - **Training** - Exercise progression preferences (rep range 4-6/6-8/8-12/10-15/12-20, target RIR 0-4, weight increment 1/2.5/5kg, min sessions 2-5, double progression, auto-deload)
+  - **Nutrition Targets** - Calories, protein, carbs, fat, fiber with step goals (steps/water/sleep)
+  - **Notifications** - 6 toggle options (workout, meal, progress, weekly report, streak, coach) - local only
+  - **Appearance** - Theme (system/dark/light), 5 accent colors, density (comfortable/compact/spacious)
+  - **Data & Privacy** - Export/Import with confirmation workflows
+- [x] **Data Export System** - `/api/export` with CSV/JSON downloads:
+  - **Nutrition CSV** - All meals with food items, macros, timestamps
+  - **Workouts CSV** - Sessions with sets, reps, weight, RIR, RPE, warmup flags
+  - **Weight History CSV** - Date, weight, body fat, muscle mass
+  - **All Measurements CSV** - All 12 body measurements + notes
+  - **Full JSON Export** - Complete database dump with all 22 models
+- [x] **Backup & Restore System** - `/api/backup` with safe workflows:
+  - **Full Backup** - Complete database export with versioning
+  - **Selective Backup** - By category (workouts/nutrition/measurements/lifestyle/settings)
+  - **Safe Restore** - Confirmation dialog, merge strategy (upsert by ID), clear-existing option
+  - **Import Validation** - Checks FORGE backup format, version compatibility
+  - **No Cloud Storage** - All local filesystem, zero external dependencies
+- [x] **Danger Zone** - Clear workout/nutrition data, reset settings, delete all data (with confirmations)
+- [x] **Build Passing** - TypeScript strict mode, no errors
+
 ## Implemented Features
 
 ### Dashboard (Premium)
@@ -298,7 +323,7 @@ Premium personal fitness and body transformation application. Local-first archit
 - **PersonalRecord**: PR tracking by type (max_weight, max_reps, max_volume)
 - **Settings**: Theme, units, language, notifications, backup, nutrition targets, profile, unitsPrefs, notificationPrefs, appearance
 
-### Service Layer (15 services)
+### Service Layer (16 services)
 - Full CRUD for all models
 - Specialized queries (daily/weekly totals, PR checking, etc.)
 - TypeScript types for all operations
@@ -308,8 +333,9 @@ Premium personal fitness and body transformation application. Local-first archit
 - **fatloss.ts**: Comprehensive fat-loss intelligence analytics (dashboard, trends, weekly reports, correlations)
 - **coach.ts**: Local fitness intelligence engine (11 data domains, 14 insight types, weekly aggregation, progression integration)
 - **analytics.ts**: Complete analytics & reporting (weekly/monthly reports, 4 insight types, chart data for 9 metrics, trend calculation)
+- **backup.ts**: Full backup/export/restore (JSON, CSV for nutrition/workouts/weight/measurements, selective restore with confirmation)
 
-### API Routes (21 resource groups)
+### API Routes (23 resource groups)
 - RESTful endpoints with user isolation
 - Consistent error handling via `withUser` utility
 - Query parameters for filtering/pagination
@@ -323,6 +349,8 @@ Premium personal fitness and body transformation application. Local-first archit
 - **/api/analytics/monthly** - MonthlyReport with trends and progression
 - **/api/analytics/insights** - Categorized insights (facts/trends/estimates/recommendations)
 - **/api/analytics/charts** - ChartSeries for any metric with date range filtering
+- **/api/backup** - GET (full/selective export), POST (restore with options)
+- **/api/export** - GET CSV/JSON downloads (nutrition, workouts, weight, measurements, full)
 
 ### UI Components
 - Button (4 variants, 4 sizes, loading state)
@@ -339,6 +367,9 @@ Premium personal fitness and body transformation application. Local-first archit
 - **InsightCard** - Type-specific rendering for Facts/Trends/Estimates/Recommendations with color coding
 - **StatusCard** - Metric cards with trend indicators
 - **Chart Components** - LineChartComponent, BarChartComponent, DualLineChartComponent (sleep dual-axis)
+- **Settings Page** - 7 sections (Profile, Units, Training, Nutrition, Notifications, Appearance, Data)
+- **Data Export/Import** - CSV/JSON download buttons, file upload with validation, confirmation dialogs
+- **Backup/Restore** - Selective category backup, safe restore with merge/clear options
 
 ## Verified Working (Tested via curl)
 - ✅ `/api/workouts` - 4 workouts with exercises
@@ -381,6 +412,12 @@ Premium personal fitness and body transformation application. Local-first archit
 - ✅ `/api/analytics/monthly` - MonthlyReport with body comp trends, progression, photo timeline
 - ✅ `/api/analytics/insights` - Categorized insights (facts/trends/estimates/recommendations)
 - ✅ `/api/analytics/charts` - ChartSeries for 9 metrics (weight, bodyFat, workouts, volume, calories, protein, steps, sleep, water)
+- ✅ `/api/backup` - Full database export with versioning, selective by category
+- ✅ `/api/export?type=nutrition` - CSV download with all meals, foods, macros
+- ✅ `/api/export?type=workouts` - CSV download with sessions, sets, reps, weight, RIR/RPE
+- ✅ `/api/export?type=weight` - CSV download with weight history
+- ✅ `/api/export?type=measurements` - CSV download with all 12 measurements
+- ✅ `/api/export?type=full` - Complete JSON dump of all 22 models
 - ✅ All 12 dashboard pages render (200 OK)
 - ✅ Workout pages: /workouts, /workouts/routines, /workouts/session/new, /workouts/session/[id], /workouts/routine/new
 - ✅ Data persists after server restart
@@ -424,8 +461,8 @@ Premium personal fitness and body transformation application. Local-first archit
 - [x] Profile management (save to database)
 - [x] Units conversion (persist to settings)
 - [x] Theme customization (accent color, density)
-- [ ] Data export/import (JSON, CSV)
-- [ ] Backup/restore
+- [x] Data export/import (JSON, CSV) - Nutrition, Workouts, Weight, Measurements, Full
+- [x] Backup/restore - Full & selective, safe restore with confirmation, merge/clear options
 - [x] Notification preferences
 
 ### Advanced

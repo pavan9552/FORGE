@@ -13,3 +13,5 @@ export * from './progression';
 export * from './fatloss';
 export * from './coach';
 export * from './analytics';
+export * from './backup';
+export type { ExportData, BackupOptions, RestoreOptions, CSVExportResult } from './backup';

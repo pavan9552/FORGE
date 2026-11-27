@@ -1,7 +1,7 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import { User, Scale, Dumbbell, Bell, Palette, Database, Download, Upload, Trash2, Shield, Moon, Sun, RotateCcw, Key, Globe, HelpCircle, Info, ChevronRight, Apple, Flame, BarChart2, TrendingUp, Bot, Image, Loader2 } from 'lucide-react';
+import { User, Scale, Dumbbell, Bell, Palette, Database, Download, Upload, Trash2, Shield, Moon, Sun, RotateCcw, Key, Globe, HelpCircle, Info, ChevronRight, Apple, Flame, BarChart2, TrendingUp, Bot, Image, Loader2, AlertCircle, FileJson, FileSpreadsheet, HardDrive, Zap, Target, Layers, Settings as SettingsIcon } from 'lucide-react';
 import { Card, CardContent, CardHeader } from '@/components/ui';
 import { Button } from '@/components/ui';
 import { Badge } from '@/components/ui';
@@ -418,6 +418,126 @@ function TrainingSection() {
       </Card>
 
       <Card variant="default">
+        <CardHeader><h2 className="text-xl font-bold text-text-primary">Exercise Progression Preferences</h2><p className="text-sm text-text-muted">Configure progressive overload algorithm</p></CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-text-secondary mb-2">Target Rep Range</label>
+              <select className="w-full px-3 py-2 bg-bg-primary border border-border-primary rounded-lg text-text-primary focus:outline-none focus:ring-2 focus:ring-accent-blue">
+                <option value="4-6">4-6 (Strength)</option>
+                <option value="6-8" selected>6-8 (Hypertrophy/Strength)</option>
+                <option value="8-12" selected>8-12 (Hypertrophy)</option>
+                <option value="10-15">10-15 (Endurance/Hypertrophy)</option>
+                <option value="12-20">12-20 (Endurance)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-text-secondary mb-2">Target RIR</label>
+              <select className="w-full px-3 py-2 bg-bg-primary border border-border-primary rounded-lg text-text-primary focus:outline-none focus:ring-2 focus:ring-accent-blue">
+                <option value="0">0 (Failure)</option>
+                <option value="1">1 (Near Failure)</option>
+                <option value="2" selected>2 (Recommended)</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-text-secondary mb-2">Weight Increment</label>
+              <select className="w-full px-3 py-2 bg-bg-primary border border-border-primary rounded-lg text-text-primary focus:outline-none focus:ring-2 focus:ring-accent-blue">
+                <option value="1">1 kg / 2.5 lbs</option>
+                <option value="2.5" selected>2.5 kg / 5 lbs</option>
+                <option value="5">5 kg / 10 lbs</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-text-secondary mb-2">Min Sessions Before Progression</label>
+              <select className="w-full px-3 py-2 bg-bg-primary border border-border-primary rounded-lg text-text-primary focus:outline-none focus:ring-2 focus:ring-accent-blue">
+                <option value="2">2 sessions</option>
+                <option value="3" selected>3 sessions</option>
+                <option value="4">4 sessions</option>
+                <option value="5">5 sessions</option>
+              </select>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-text-secondary mb-2">Double Progression</label>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input type="checkbox" defaultChecked className="sr-only peer" />
+                <div className="w-11 h-6 bg-bg-tertiary peer-focus:ring-4 peer-focus:ring-accent-blue peer-checked:bg-accent-green rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all" />
+              </label>
+              <span className="ml-3 text-sm text-text-muted">Add reps first, then weight</span>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-text-secondary mb-2">Auto-Deload on Plateau</label>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input type="checkbox" defaultChecked className="sr-only peer" />
+                <div className="w-11 h-6 bg-bg-tertiary peer-focus:ring-4 peer-focus:ring-accent-blue peer-checked:bg-accent-green rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all" />
+              </label>
+              <span className="ml-3 text-sm text-text-muted">Reduce weight after 3+ stalled sessions</span>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card variant="default">
+        <CardHeader><h2 className="text-xl font-bold text-text-primary">Nutrition Targets</h2><p className="text-sm text-text-muted">Daily macro and calorie goals</p></CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-text-secondary mb-2">Calories</label>
+              <Input type="number" defaultValue="2500" step="50" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-text-secondary mb-2">Protein (g)</label>
+              <Input type="number" defaultValue="180" step="5" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-text-secondary mb-2">Carbs (g)</label>
+              <Input type="number" defaultValue="250" step="10" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-text-secondary mb-2">Fat (g)</label>
+              <Input type="number" defaultValue="85" step="5" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-text-secondary mb-2">Fiber (g)</label>
+              <Input type="number" defaultValue="30" step="5" />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-text-secondary mb-2">Step Goal</label>
+              <Input type="number" defaultValue="8000" step="500" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-text-secondary mb-2">Water Goal (L)</label>
+              <Input type="number" step="0.5" defaultValue="3" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-text-secondary mb-2">Sleep Goal (h)</label>
+              <Input type="number" step="0.5" defaultValue="8" />
+            </div>
+          </div>
+          <div className="flex items-center gap-4 p-4 bg-bg-tertiary/50 rounded-xl">
+            <div className="w-10 h-10 rounded-xl bg-accent-green-bg flex items-center justify-center"><Target className="w-5 h-5 text-accent-green" /></div>
+            <div className="flex-1">
+              <p className="font-medium text-text-primary">Weight Goal</p>
+              <p className="text-sm text-text-muted">Set target weight and timeline</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Input type="number" placeholder="Target kg" style={{ width: '100px' }} defaultValue="80" step="0.5" />
+              <select className="px-3 py-2 bg-bg-primary border border-border-primary rounded-lg text-text-primary text-sm">
+                <option value="lose">Lose</option>
+                <option value="gain">Gain</option>
+                <option value="maintain" selected>Maintain</option>
+              </select>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card variant="default">
         <CardHeader><h2 className="text-xl font-bold text-text-primary">Exercise Defaults</h2><p className="text-sm text-text-muted">Default settings for new exercises</p></CardHeader>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -521,30 +641,152 @@ function AppearanceSection({ theme, setTheme, accentColor, setAccentColor, theme
 }
 
 function DataSection() {
-  const exportItems: Array<{ label: string; desc: string; icon: React.ComponentType<{ className?: string; size?: number }>; color: 'default' | 'green' | 'blue' | 'orange' | 'red' | 'gray' | 'purple'; format: string }> = [
-    { label: 'Complete Export (JSON)', desc: 'All data: workouts, nutrition, measurements, photos', icon: Database, color: 'blue', format: 'JSON' },
-    { label: 'Workouts Only (CSV)', desc: 'Training sessions with sets, reps, weights', icon: Dumbbell, color: 'red', format: 'CSV' },
-    { label: 'Nutrition Only (CSV)', desc: 'Meals, macros, calories, timestamps', icon: Apple, color: 'green', format: 'CSV' },
-    { label: 'Measurements (CSV)', desc: 'Body weight, body fat, tape measurements', icon: Scale, color: 'orange', format: 'CSV' },
-    { label: 'Progress Photos (ZIP)', desc: 'All photos with metadata', icon: Image, color: 'purple', format: 'ZIP' },
-    { label: 'Settings & Preferences', desc: 'Units, theme, notification prefs', icon: Key, color: 'gray', format: 'JSON' },
+  const [exporting, setExporting] = useState<string | null>(null);
+  const [importing, setImporting] = useState<string | null>(null);
+  const [importConfirm, setImportConfirm] = useState<string | null>(null);
+  const [fileInput, setFileInput] = useState<HTMLInputElement | null>(null);
+
+  const handleExport = async (type: string) => {
+    setExporting(type);
+    try {
+      const response = await fetch(`/api/export?type=${type}`);
+      if (response.ok) {
+        const blob = await response.blob();
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        const disposition = response.headers.get('Content-Disposition');
+        const filename = disposition?.match(/filename="(.+)"/)?.[1] || `forge-${type}-${new Date().toISOString().split('T')[0]}.${type === 'full' ? 'json' : 'csv'}`;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        window.URL.revokeObjectURL(url);
+        document.body.removeChild(a);
+      } else {
+        alert(`Failed to export ${type}`);
+      }
+    } catch (error) {
+      console.error('Export error:', error);
+      alert(`Failed to export ${type}`);
+    } finally {
+      setExporting(null);
+    }
+  };
+
+  const handleFileSelect = (type: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = async (event) => {
+      try {
+        const content = event.target?.result as string;
+        const data = JSON.parse(content);
+
+        // Validate it's a FORGE backup
+        if (!data.version || !data.userId) {
+          alert('Invalid backup file format');
+          return;
+        }
+
+        setImportConfirm(type);
+        // Store data temporarily
+        (window as any).__forge_import_data = data;
+      } catch (error) {
+        alert('Failed to parse backup file');
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const handleImportConfirm = async (type: string) => {
+    const data = (window as any).__forge_import_data;
+    if (!data) return;
+
+    setImporting(type);
+    try {
+      const response = await fetch('/api/backup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          data,
+          options: {
+            clearExisting: false,
+            includePhotos: true,
+            includeWorkouts: type === 'full' || type === 'workouts',
+            includeNutrition: type === 'full' || type === 'nutrition',
+            includeMeasurements: type === 'full' || type === 'measurements',
+            includeLifestyle: type === 'full' || type === 'lifestyle',
+            includeSettings: type === 'full' || type === 'settings',
+          },
+        }),
+      });
+
+      const result = await response.json();
+      if (result.success) {
+        alert(`Successfully restored ${result.restored.join(', ')}`);
+        window.location.reload();
+      } else {
+        alert(`Restore failed: ${result.errors.join(', ')}`);
+      }
+    } catch (error) {
+      console.error('Import error:', error);
+      alert('Failed to import backup');
+    } finally {
+      setImporting(null);
+      setImportConfirm(null);
+      delete (window as any).__forge_import_data;
+    }
+  };
+
+  const handleImportCancel = () => {
+    setImportConfirm(null);
+    delete (window as any).__forge_import_data;
+  };
+
+  const exportItems: Array<{ type: string; label: string; desc: string; icon: React.ComponentType<{ className?: string; size?: number }>; color: 'default' | 'green' | 'blue' | 'orange' | 'red' | 'gray' | 'purple'; format: string }> = [
+    { type: 'full', label: 'Complete Export (JSON)', desc: 'All data: workouts, nutrition, measurements, photos, settings', icon: FileJson, color: 'blue', format: 'JSON' },
+    { type: 'workouts', label: 'Workouts Only (CSV)', desc: 'Training sessions with sets, reps, weights', icon: Dumbbell, color: 'red', format: 'CSV' },
+    { type: 'nutrition', label: 'Nutrition Only (CSV)', desc: 'Meals, macros, calories, timestamps', icon: Apple, color: 'green', format: 'CSV' },
+    { type: 'weight', label: 'Weight History (CSV)', desc: 'Body weight over time with body fat', icon: Scale, color: 'orange', format: 'CSV' },
+    { type: 'measurements', label: 'All Measurements (CSV)', desc: 'Body weight, body fat, tape measurements', icon: Target, color: 'purple', format: 'CSV' },
+  ];
+
+  const importItems: Array<{ type: string; label: string; desc: string; icon: React.ComponentType<{ className?: string; size?: number }>; color: 'default' | 'green' | 'blue' | 'orange' | 'red' | 'gray' | 'purple' }> = [
+    { type: 'full', label: 'Full Backup Restore (JSON)', desc: 'Complete data restoration from FORGE backup', icon: FileJson, color: 'green' },
+    { type: 'workouts', label: 'Workouts Restore (JSON)', desc: 'Restore only workout data', icon: Dumbbell, color: 'red' },
+    { type: 'nutrition', label: 'Nutrition Restore (JSON)', desc: 'Restore only nutrition data', icon: Apple, color: 'green' },
+    { type: 'measurements', label: 'Measurements Restore (JSON)', desc: 'Restore only measurements', icon: Target, color: 'purple' },
+    { type: 'settings', label: 'Settings Restore (JSON)', desc: 'Restore only preferences', icon: SettingsIcon, color: 'blue' },
   ];
 
   return (
     <div className="space-y-6">
       <Card variant="default">
-        <CardHeader><h2 className="text-xl font-bold text-text-primary">Export Data</h2><p className="text-sm text-text-muted">Download all your data in various formats</p></CardHeader>
+        <CardHeader><h2 className="text-xl font-bold text-text-primary">Export Data</h2><p className="text-sm text-text-muted">Download your data for backup or migration</p></CardHeader>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {exportItems.map((item) => (
-              <Button key={item.label} variant="ghost" className="h-28 flex-col items-start gap-2 p-4 text-left">
+              <Button
+                key={item.type}
+                variant="ghost"
+                className="h-28 flex-col items-start gap-2 p-4 text-left"
+                onClick={() => handleExport(item.type)}
+                disabled={exporting !== null}
+              >
                 <div className="flex items-center justify-between w-full">
                   <div className="flex items-center gap-3">
-                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center bg-[var(--color-accent-${item.color}-bg)]`}><item.icon className={`w-5 h-5 text-[var(--color-accent-${item.color})]`} /></div>
-                    <div><p className="font-medium text-text-primary">{item.label}</p><p className="text-xs text-text-muted">{item.desc}</p></div>
+                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center bg-[var(--color-accent-${item.color}-bg)]`}>
+                      <item.icon className={`w-5 h-5 text-[var(--color-accent-${item.color})]`} />
+                    </div>
+                    <div>
+                      <p className="font-medium text-text-primary">{item.label}</p>
+                      <p className="text-xs text-text-muted">{item.desc}</p>
+                    </div>
                   </div>
-                  <Badge variant={item.color} size="sm">{item.format}</Badge>
+                  <Badge variant={item.color as 'default' | 'green' | 'blue' | 'orange' | 'red' | 'gray' | 'purple'} size="sm">{item.format}</Badge>
                 </div>
+                {exporting === item.type && <Loader2 className="w-5 h-5 text-accent-blue animate-spin" />}
               </Button>
             ))}
           </div>
@@ -552,13 +794,71 @@ function DataSection() {
       </Card>
 
       <Card variant="default">
-        <CardHeader><h2 className="text-xl font-bold text-text-primary">Import Data</h2><p className="text-sm text-text-muted">Restore data from previous exports</p></CardHeader>
+        <CardHeader><h2 className="text-xl font-bold text-text-primary">Import / Restore</h2><p className="text-sm text-text-muted">Restore data from FORGE backup files</p></CardHeader>
         <CardContent className="space-y-4">
-          <div className="flex items-center gap-4 p-4 bg-bg-tertiary/50 rounded-xl"><div className="w-12 h-12 rounded-xl bg-accent-green-bg flex items-center justify-center flex-shrink-0"><Upload className="w-6 h-6 text-accent-green" /></div><div className="flex-1"><p className="font-medium text-text-primary">Import from FORGE Export</p><p className="text-sm text-text-muted">Select a JSON export file to restore all data</p></div><Button variant="secondary">Choose File</Button></div>
-          <div className="flex items-center gap-4 p-4 bg-bg-tertiary/50 rounded-xl"><div className="w-12 h-12 rounded-xl bg-accent-blue-bg flex items-center justify-center flex-shrink-0"><Upload className="w-6 h-6 text-accent-blue" /></div><div className="flex-1"><p className="font-medium text-text-primary">Import from CSV</p><p className="text-sm text-text-muted">Import workouts, nutrition, or measurements from CSV</p></div><Button variant="secondary">Choose File</Button></div>
-          <div className="flex items-center gap-4 p-4 bg-bg-tertiary/50 rounded-xl"><div className="w-12 h-12 rounded-xl bg-accent-orange-bg flex items-center justify-center flex-shrink-0"><Upload className="w-6 h-6 text-accent-orange" /></div><div className="flex-1"><p className="font-medium text-text-primary">Migrate from Other Apps</p><p className="text-sm text-text-muted">Strong, Hevy, MyFitnessPal, Cronometer, Google Fit</p></div><Button variant="secondary">Browse Integrations</Button></div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {importItems.map((item) => (
+              <div key={item.type} className="relative">
+                <input
+                  type="file"
+                  accept=".json"
+                  ref={(el) => { if (el) setFileInput(el); }}
+                  onChange={handleFileSelect(item.type)}
+                  className="hidden"
+                  id={`import-${item.type}`}
+                  disabled={importing !== null}
+                />
+                <Button
+                  variant="ghost"
+                  className="h-28 flex-col items-start gap-2 p-4 text-left w-full"
+                  onClick={() => document.getElementById(`import-${item.type}`)?.click()}
+                  disabled={importing !== null || importConfirm !== null}
+                >
+                  <div className="flex items-center justify-between w-full">
+                    <div className="flex items-center gap-3">
+                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center bg-[var(--color-accent-${item.color}-bg)]`}>
+                        <item.icon className={`w-5 h-5 text-[var(--color-accent-${item.color})]`} />
+                      </div>
+                      <div>
+                        <p className="font-medium text-text-primary">{item.label}</p>
+                        <p className="text-xs text-text-muted">{item.desc}</p>
+                      </div>
+                    </div>
+                    <Badge variant={item.color} size="sm">JSON</Badge>
+                  </div>
+                  {importing === item.type && <Loader2 className="w-5 h-5 text-accent-blue animate-spin" />}
+                </Button>
+              </div>
+            ))}
+          </div>
         </CardContent>
       </Card>
+
+      {importConfirm && (
+        <Card variant="default" className="border-accent-orange-border/50 bg-accent-orange-bg/10">
+          <CardHeader>
+            <h2 className="text-xl font-bold text-text-primary">Confirm Restore</h2>
+            <p className="text-sm text-text-muted">This will merge backup data with your existing data. Existing records with matching IDs will be updated.</p>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex items-center gap-4 p-4 bg-bg-tertiary/50 rounded-xl">
+              <div className="w-12 h-12 rounded-xl bg-accent-orange-bg flex items-center justify-center flex-shrink-0">
+                <AlertCircle className="w-6 h-6 text-accent-orange" />
+              </div>
+              <div className="flex-1">
+                <p className="font-medium text-text-primary">Ready to restore: {importConfirm}</p>
+                <p className="text-sm text-text-muted mt-1">Click Confirm to proceed, or Cancel to abort.</p>
+              </div>
+              <div className="flex gap-2">
+                <Button variant="secondary" onClick={handleImportCancel}>Cancel</Button>
+                <Button variant="primary" onClick={() => handleImportConfirm(importConfirm)} disabled={importing !== null}>
+                  {importing ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Confirm Restore'}
+                </Button>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       <Card variant="default" className="border-accent-red-border/50 bg-accent-red-bg/10">
         <CardHeader><h2 className="text-xl font-bold text-text-primary">Danger Zone</h2></CardHeader>
