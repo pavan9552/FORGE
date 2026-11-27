@@ -14,18 +14,20 @@ import {
   Heart,
   Brain,
   Moon,
+  Search,
 } from 'lucide-react';
 
 const navigation = [
   { name: 'Dashboard', href: '/dashboard', icon: Home },
-  { name: 'Nutrition', href: '/dashboard/nutrition', icon: Utensils },
-  { name: 'Workouts', href: '/dashboard/workouts', icon: Dumbbell },
-  { name: 'Exercises', href: '/dashboard/exercises', icon: Activity },
-  { name: 'Cardio', href: '/dashboard/cardio', icon: Heart },
-  { name: 'Progress', href: '/dashboard/progress', icon: TrendingUp },
-  { name: 'Lifestyle', href: '/dashboard/lifestyle', icon: Moon },
-  { name: 'Coach', href: '/dashboard/coach', icon: Brain },
-  { name: 'Settings', href: '/dashboard/settings', icon: Settings },
+  { name: 'Nutrition', href: '/nutrition', icon: Utensils },
+  { name: 'Workouts', href: '/workouts', icon: Dumbbell },
+  { name: 'Exercises', href: '/exercises', icon: Activity },
+  { name: 'Cardio', href: '/cardio', icon: Heart },
+  { name: 'Progress', href: '/progress', icon: TrendingUp },
+  { name: 'Lifestyle', href: '/lifestyle', icon: Moon },
+  { name: 'Coach', href: '/coach', icon: Brain },
+  { name: 'Scanner', href: '/scanner', icon: Search },
+  { name: 'Settings', href: '/settings', icon: Settings },
 ];
 
 export function BottomNav() {
@@ -82,7 +84,7 @@ export function BottomNav() {
           );
         })}
       </div>
-      <div className="grid grid-cols-3 gap-1 px-2 pb-2">
+      <div className="grid grid-cols-4 gap-1 px-2 pb-2">
         {navigation.slice(6).map((item) => {
           const isActive = pathname === item.href || pathname.startsWith(item.href + '/');
           const Icon = item.icon;
@@ -92,14 +94,14 @@ export function BottomNav() {
               key={item.name}
               href={item.href}
               className={cn(
-                'flex flex-col items-center gap-1 px-3 py-2.5 rounded-xl transition-all duration-200',
+                'flex flex-col items-center gap-1 px-2 py-2.5 rounded-xl transition-all duration-200',
                 isActive
                   ? 'bg-accent-green-bg text-accent-green'
                   : 'text-text-secondary active:text-text-primary'
               )}
               aria-current={isActive ? 'page' : undefined}
             >
-              <Icon className="w-6 h-6" aria-hidden="true" />
+              <Icon className="w-5 h-5" aria-hidden="true" />
               <span className="text-xs font-medium">{item.name}</span>
             </Link>
           );

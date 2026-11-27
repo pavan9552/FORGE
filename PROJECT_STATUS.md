@@ -126,6 +126,22 @@ Premium personal fitness and body transformation application. Local-first archit
 - [x] **Appearance** - Theme (system/dark/light), accent color (5 options), density (comfortable/compact/spacious)
 - [x] **Data Persistence** - All settings survive application restarts, verified via curl
 
+### Phase 9: Local Food & Equipment Scanner ✅
+- [x] **Scanner Service Architecture** - `src/lib/services/scanner/scanner.ts` with modular `ScannerService` class
+- [x] **Database Fallback Workflows** - Food search via local database (86 foods), equipment search via predefined list (8 types)
+- [x] **Modular AI Model Support** - Model registration/discovery system for future ONNX/TensorFlow.js local models
+- [x] **Zero External Dependencies** - No API keys, no cloud services, fully local-first
+- [x] **Food Scanner API** - `/api/scanner/food` with image upload and manual query endpoints
+- [x] **Equipment Scanner API** - `/api/scanner/equipment` with image upload and manual query endpoints
+- [x] **Camera Capture Component** - `CameraCapture.tsx` with permissions, capture/retake/confirm, environment-facing camera
+- [x] **Image Upload Component** - `ImageUpload.tsx` with drag-drop, preview, validation (type/size)
+- [x] **FoodScanner Component** - 3-mode interface (Camera/Upload/Manual), portion control, nutrition display, meal type integration
+- [x] **EquipmentScanner Component** - 3-mode interface (Camera/Upload/Manual), muscle groups, exercise recommendations, exercise selection callback
+- [x] **Scanner Page** - `/scanner` with Food/Equipment tabs (Tabs UI component)
+- [x] **Navigation Integration** - Scanner added to desktop sidebar and mobile bottom nav, all routes updated to root-level paths
+- [x] **Build Passing** - TypeScript strict mode, no errors
+- [x] **Verified Working** - Both scanner APIs tested via curl, page renders at `/scanner`
+
 ## Implemented Features
 
 ### Dashboard (Premium)

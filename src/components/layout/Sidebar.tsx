@@ -17,19 +17,21 @@ import {
   Brain,
   Moon,
   Zap,
+  Search,
 } from 'lucide-react';
 import { useState } from 'react';
 
 const navigation = [
   { name: 'Dashboard', href: '/dashboard', icon: Home },
-  { name: 'Nutrition', href: '/dashboard/nutrition', icon: Utensils },
-  { name: 'Workouts', href: '/dashboard/workouts', icon: Dumbbell },
-  { name: 'Exercises', href: '/dashboard/exercises', icon: Activity },
-  { name: 'Cardio', href: '/dashboard/cardio', icon: Heart },
-  { name: 'Progress', href: '/dashboard/progress', icon: TrendingUp },
-  { name: 'Lifestyle', href: '/dashboard/lifestyle', icon: Moon },
-  { name: 'Coach', href: '/dashboard/coach', icon: Brain },
-  { name: 'Settings', href: '/dashboard/settings', icon: Settings },
+  { name: 'Nutrition', href: '/nutrition', icon: Utensils },
+  { name: 'Workouts', href: '/workouts', icon: Dumbbell },
+  { name: 'Exercises', href: '/exercises', icon: Activity },
+  { name: 'Cardio', href: '/cardio', icon: Heart },
+  { name: 'Progress', href: '/progress', icon: TrendingUp },
+  { name: 'Lifestyle', href: '/lifestyle', icon: Moon },
+  { name: 'Coach', href: '/coach', icon: Brain },
+  { name: 'Scanner', href: '/scanner', icon: Search },
+  { name: 'Settings', href: '/settings', icon: Settings },
 ];
 
 export function Sidebar() {
