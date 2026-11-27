@@ -37,4 +37,36 @@ export const settingsService = {
       create: { userId, notifications },
     });
   },
+
+  async updateProfile(userId: string, profile: any) {
+    return prisma.settings.upsert({
+      where: { userId },
+      update: { profile: JSON.stringify(profile) },
+      create: { userId, profile: JSON.stringify(profile) },
+    });
+  },
+
+  async updateUnitsPrefs(userId: string, units: any) {
+    return prisma.settings.upsert({
+      where: { userId },
+      update: { unitsPrefs: JSON.stringify(units) },
+      create: { userId, unitsPrefs: JSON.stringify(units) },
+    });
+  },
+
+  async updateNotificationPrefs(userId: string, notifications: any) {
+    return prisma.settings.upsert({
+      where: { userId },
+      update: { notificationPrefs: JSON.stringify(notifications) },
+      create: { userId, notificationPrefs: JSON.stringify(notifications) },
+    });
+  },
+
+  async updateAppearance(userId: string, appearance: any) {
+    return prisma.settings.upsert({
+      where: { userId },
+      update: { appearance: JSON.stringify(appearance) },
+      create: { userId, appearance: JSON.stringify(appearance) },
+    });
+  },
 };

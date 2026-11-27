@@ -1,13 +1,14 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import { User, Scale, Dumbbell, Bell, Palette, Database, Download, Upload, Trash2, Shield, Moon, Sun, RotateCcw, Key, Globe, HelpCircle, Info, ChevronRight, Apple, Flame, BarChart2, TrendingUp, Bot, Image } from 'lucide-react';
+import { User, Scale, Dumbbell, Bell, Palette, Database, Download, Upload, Trash2, Shield, Moon, Sun, RotateCcw, Key, Globe, HelpCircle, Info, ChevronRight, Apple, Flame, BarChart2, TrendingUp, Bot, Image, Loader2 } from 'lucide-react';
 import { Card, CardContent, CardHeader } from '@/components/ui';
 import { Button } from '@/components/ui';
 import { Badge } from '@/components/ui';
 import { Input } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { useState } from 'react';
+import { useSettings } from '@/hooks/useSettings';
 
 interface Section {
   id: string;
@@ -50,31 +51,45 @@ const accentColors = [
 
 export default function SettingsPage() {
   const [activeSection, setActiveSection] = useState('profile');
-  const [profile, setProfile] = useState({
-    name: 'Alex Chen',
-    email: 'alex@example.com',
-    height: 178,
-    weight: 82.5,
-    age: 28,
-    gender: 'male',
-    activityLevel: 'very_active',
-    goal: 'recomp',
-  });
-  const [selectedUnits, setSelectedUnits] = useState({
-    weight: 'kg', height: 'cm', distance: 'km', energy: 'kcal', temperature: '°C'
-  });
-  const [theme, setTheme] = useState('system');
-  const [accentColor, setAccentColor] = useState('green');
-  const [notifications, setNotifications] = useState({
-    workoutReminders: true,
-    mealReminders: true,
-    progressUpdates: true,
-    weeklyReport: true,
-    streakAlerts: true,
-    coachInsights: true,
-  });
+  const { settings, loading, saving, error, saveProfile, saveUnits, saveNotifications, saveAppearance, refetch } = useSettings();
+
+  const profile = settings.profile;
+  const selectedUnits = settings.units;
+  const theme = settings.appearance.theme;
+  const accentColor = settings.appearance.accentColor;
+  const notifications = settings.notifications;
+
+  const setProfile = (updater: React.SetStateAction<typeof profile>) => {
+    const newProfile = typeof updater === 'function' ? updater(profile) : updater;
+    saveProfile(newProfile);
+  };
+
+  const setSelectedUnits = (updater: React.SetStateAction<typeof selectedUnits>) => {
+    const newUnits = typeof updater === 'function' ? updater(selectedUnits) : updater;
+    saveUnits(newUnits);
+  };
+
+  const setTheme = (newTheme: string) => {
+    saveAppearance({ theme: newTheme });
+  };
+
+  const setAccentColor = (newColor: string) => {
+    saveAppearance({ accentColor: newColor });
+  };
+
+  const setNotifications = (updater: React.SetStateAction<typeof notifications>) => {
+    const newNotifications = typeof updater === 'function' ? updater(notifications) : updater;
+    saveNotifications(newNotifications);
+  };
 
   const renderSection = () => {
+    if (loading) {
+      return (
+        <div className="flex items-center justify-center h-64">
+          <Loader2 className="w-8 h-8 text-accent-blue animate-spin" />
+        </div>
+      );
+    }
     switch (activeSection) {
       case 'profile':
         return <ProfileSection profile={profile} setProfile={setProfile} />;
@@ -98,8 +113,20 @@ export default function SettingsPage() {
   return (
     <div className="p-4 md:p-6 lg:p-8">
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }} className="mb-8">
-        <h1 className="text-3xl md:text-4xl font-bold text-text-primary">Settings</h1>
-        <p className="mt-1 text-text-secondary">Customize your FORGE experience</p>
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-3xl md:text-4xl font-bold text-text-primary">Settings</h1>
+            <p className="mt-1 text-text-secondary">Customize your FORGE experience</p>
+          </div>
+          {saving && (
+            <Loader2 className="w-6 h-6 text-accent-blue animate-spin" />
+          )}
+        </div>
+        {error && (
+          <div className="mt-3 p-3 bg-accent-red-bg/20 border border-accent-red-border/50 rounded-lg text-accent-red text-sm">
+            {error}
+          </div>
+        )}
       </motion.div>
 
       <div className="flex flex-col lg:flex-row gap-6">
@@ -156,6 +183,38 @@ interface Profile {
 }
 
 function ProfileSection({ profile, setProfile }: { profile: Profile; setProfile: React.Dispatch<React.SetStateAction<Profile>> }) {
+  const handleInputChange = (field: keyof Profile, value: string | number) => {
+    setProfile(prev => ({ ...prev, [field]: value }));
+  };
+
+  const handleSelectChange = (field: keyof Profile, value: string) => {
+    setProfile(prev => ({ ...prev, [field]: value }));
+  };
+
+  // Calculate metrics based on profile
+  const heightM = profile.height / 100;
+  const bmi = profile.weight / (heightM * heightM);
+  const bmr = profile.gender === 'male'
+    ? 88.362 + (13.397 * profile.weight) + (4.799 * profile.height) - (5.677 * profile.age)
+    : 447.593 + (9.247 * profile.weight) + (3.098 * profile.height) - (4.330 * profile.age);
+  const activityMultipliers: Record<string, number> = {
+    sedentary: 1.2,
+    lightly_active: 1.375,
+    moderately_active: 1.55,
+    very_active: 1.725,
+    extra_active: 1.9,
+  };
+  const tdee = bmr * (activityMultipliers[profile.activityLevel] || 1.55);
+  const goalMultipliers: Record<string, number> = {
+    lose_fat: 0.85,
+    build_muscle: 1.1,
+    recomp: 1.0,
+    maintain: 1.0,
+    strength: 1.05,
+    endurance: 1.1,
+  };
+  const target = tdee * (goalMultipliers[profile.goal] || 1.0);
+
   return (
     <div className="space-y-6">
       <Card variant="default">
@@ -165,16 +224,97 @@ function ProfileSection({ profile, setProfile }: { profile: Profile; setProfile:
         </CardHeader>
         <CardContent className="space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div><label className="block text-sm font-medium text-text-secondary mb-2">Name</label><Input value={profile.name} onChange={(e) => setProfile({ ...profile, name: e.target.value })} placeholder="Your name" /></div>
-            <div><label className="block text-sm font-medium text-text-secondary mb-2">Email</label><Input type="email" value={profile.email} onChange={(e) => setProfile({ ...profile, email: e.target.value })} placeholder="your@email.com" /></div>
-            <div><label className="block text-sm font-medium text-text-secondary mb-2">Age</label><Input type="number" value={profile.age} onChange={(e) => setProfile({ ...profile, age: parseInt(e.target.value) })} placeholder="28" /></div>
-            <div><label className="block text-sm font-medium text-text-secondary mb-2">Gender</label><select value={profile.gender} onChange={(e) => setProfile({ ...profile, gender: e.target.value })} className="w-full px-4 py-3 bg-bg-tertiary border border-border-primary rounded-xl text-text-primary focus:outline-none focus:ring-2 focus:ring-accent-blue focus:border-transparent"><option value="male">Male</option><option value="female">Female</option><option value="other">Other</option><option value="prefer_not">Prefer not to say</option></select></div>
-            <div><label className="block text-sm font-medium text-text-secondary mb-2">Height (cm)</label><Input type="number" value={profile.height} onChange={(e) => setProfile({ ...profile, height: parseInt(e.target.value) })} placeholder="178" /></div>
-            <div><label className="block text-sm font-medium text-text-secondary mb-2">Weight (kg)</label><Input type="number" step="0.1" value={profile.weight} onChange={(e) => setProfile({ ...profile, weight: parseFloat(e.target.value) })} placeholder="82.5" /></div>
+            <div>
+              <label className="block text-sm font-medium text-text-secondary mb-2">Name</label>
+              <Input
+                value={profile.name}
+                onChange={(e) => handleInputChange('name', e.target.value)}
+                placeholder="Your name"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-text-secondary mb-2">Email</label>
+              <Input
+                type="email"
+                value={profile.email}
+                onChange={(e) => handleInputChange('email', e.target.value)}
+                placeholder="your@email.com"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-text-secondary mb-2">Age</label>
+              <Input
+                type="number"
+                value={profile.age}
+                onChange={(e) => handleInputChange('age', parseInt(e.target.value) || 0)}
+                placeholder="28"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-text-secondary mb-2">Gender</label>
+              <select
+                value={profile.gender}
+                onChange={(e) => handleSelectChange('gender', e.target.value)}
+                className="w-full px-4 py-3 bg-bg-tertiary border border-border-primary rounded-xl text-text-primary focus:outline-none focus:ring-2 focus:ring-accent-blue focus:border-transparent"
+              >
+                <option value="male">Male</option>
+                <option value="female">Female</option>
+                <option value="other">Other</option>
+                <option value="prefer_not">Prefer not to say</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-text-secondary mb-2">Height (cm)</label>
+              <Input
+                type="number"
+                value={profile.height}
+                onChange={(e) => handleInputChange('height', parseInt(e.target.value) || 0)}
+                placeholder="178"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-text-secondary mb-2">Weight (kg)</label>
+              <Input
+                type="number"
+                step="0.1"
+                value={profile.weight}
+                onChange={(e) => handleInputChange('weight', parseFloat(e.target.value) || 0)}
+                placeholder="82.5"
+              />
+            </div>
           </div>
-          <div><label className="block text-sm font-medium text-text-secondary mb-2">Activity Level</label><select value={profile.activityLevel} onChange={(e) => setProfile({ ...profile, activityLevel: e.target.value })} className="w-full px-4 py-3 bg-bg-tertiary border border-border-primary rounded-xl text-text-primary focus:outline-none focus:ring-2 focus:ring-accent-blue focus:border-transparent"><option value="sedentary">Sedentary (little/no exercise)</option><option value="lightly_active">Lightly Active (1-3 days/week)</option><option value="moderately_active">Moderately Active (3-5 days/week)</option><option value="very_active">Very Active (6-7 days/week)</option><option value="extra_active">Extra Active (athlete/physical job)</option></select></div>
-          <div><label className="block text-sm font-medium text-text-secondary mb-2">Primary Goal</label><select value={profile.goal} onChange={(e) => setProfile({ ...profile, goal: e.target.value })} className="w-full px-4 py-3 bg-bg-tertiary border border-border-primary rounded-xl text-text-primary focus:outline-none focus:ring-2 focus:ring-accent-blue focus:border-transparent"><option value="lose_fat">Lose Fat</option><option value="build_muscle">Build Muscle</option><option value="recomp">Body Recomposition</option><option value="maintain">Maintain</option><option value="strength">Strength Focus</option><option value="endurance">Endurance Focus</option></select></div>
-          <div className="pt-4 border-t border-border-primary"><Button variant="secondary">Save Changes</Button></div>
+          <div>
+            <label className="block text-sm font-medium text-text-secondary mb-2">Activity Level</label>
+            <select
+              value={profile.activityLevel}
+              onChange={(e) => handleSelectChange('activityLevel', e.target.value)}
+              className="w-full px-4 py-3 bg-bg-tertiary border border-border-primary rounded-xl text-text-primary focus:outline-none focus:ring-2 focus:ring-accent-blue focus:border-transparent"
+            >
+              <option value="sedentary">Sedentary (little/no exercise)</option>
+              <option value="lightly_active">Lightly Active (1-3 days/week)</option>
+              <option value="moderately_active">Moderately Active (3-5 days/week)</option>
+              <option value="very_active">Very Active (6-7 days/week)</option>
+              <option value="extra_active">Extra Active (athlete/physical job)</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-text-secondary mb-2">Primary Goal</label>
+            <select
+              value={profile.goal}
+              onChange={(e) => handleSelectChange('goal', e.target.value)}
+              className="w-full px-4 py-3 bg-bg-tertiary border border-border-primary rounded-xl text-text-primary focus:outline-none focus:ring-2 focus:ring-accent-blue focus:border-transparent"
+            >
+              <option value="lose_fat">Lose Fat</option>
+              <option value="build_muscle">Build Muscle</option>
+              <option value="recomp">Body Recomposition</option>
+              <option value="maintain">Maintain</option>
+              <option value="strength">Strength Focus</option>
+              <option value="endurance">Endurance Focus</option>
+            </select>
+          </div>
+          <div className="pt-4 border-t border-border-primary">
+            <Button variant="secondary" onClick={() => {}}>Saved</Button>
+          </div>
         </CardContent>
       </Card>
 
@@ -183,10 +323,10 @@ function ProfileSection({ profile, setProfile }: { profile: Profile; setProfile:
         <CardContent>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             {[
-              { label: 'BMI', value: '26.0', unit: '', desc: 'Overweight' },
-              { label: 'BMR', value: '1,847', unit: 'kcal', desc: 'Basal Metabolic Rate' },
-              { label: 'TDEE', value: '3,185', unit: 'kcal', desc: 'Total Daily Energy Exp.' },
-              { label: 'Target', value: '2,800', unit: 'kcal', desc: 'Recomp calories' },
+              { label: 'BMI', value: bmi.toFixed(1), unit: '', desc: bmi < 18.5 ? 'Underweight' : bmi < 25 ? 'Normal' : bmi < 30 ? 'Overweight' : 'Obese' },
+              { label: 'BMR', value: Math.round(bmr).toLocaleString(), unit: 'kcal', desc: 'Basal Metabolic Rate' },
+              { label: 'TDEE', value: Math.round(tdee).toLocaleString(), unit: 'kcal', desc: 'Total Daily Energy Exp.' },
+              { label: 'Target', value: Math.round(target).toLocaleString(), unit: 'kcal', desc: 'Goal calories' },
             ].map((metric) => (
               <div key={metric.label} className="p-4 bg-bg-tertiary/50 rounded-xl">
                 <p className="text-xs font-medium text-text-muted uppercase tracking-wider">{metric.label}</p>
@@ -221,10 +361,15 @@ function UnitsSection({ units, selectedUnits, setSelectedUnits }: { units: Array
                 <div className="w-10 h-10 rounded-xl bg-accent-blue-bg flex items-center justify-center"><Scale className="w-5 h-5 text-accent-blue" /></div>
                 <div><p className="font-medium text-text-primary">{unit.label}</p><p className="text-sm text-text-muted">Current: {selectedUnits[unit.key]}</p></div>
               </div>
-              <select value={selectedUnits[unit.key]} onChange={(e) => setSelectedUnits({ ...selectedUnits, [unit.key]: e.target.value })} className="px-4 py-2 bg-bg-primary border border-border-primary rounded-lg text-text-primary focus:outline-none focus:ring-2 focus:ring-accent-blue">{unit.options?.map((opt: string) => <option key={opt} value={opt}>{opt}</option>)}</select>
+              <select
+                value={selectedUnits[unit.key]}
+                onChange={(e) => setSelectedUnits({ ...selectedUnits, [unit.key]: e.target.value })}
+                className="px-4 py-2 bg-bg-primary border border-border-primary rounded-lg text-text-primary focus:outline-none focus:ring-2 focus:ring-accent-blue"
+              >
+                {unit.options?.map((opt: string) => <option key={opt} value={opt}>{opt}</option>)}
+              </select>
             </div>
           ))}
-          <Button variant="secondary" className="w-full">Save Unit Preferences</Button>
         </CardContent>
       </Card>
 

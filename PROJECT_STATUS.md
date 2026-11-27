@@ -113,6 +113,19 @@ Premium personal fitness and body transformation application. Local-first archit
 - [x] **Photo Tags & Types** - Front/Side/Back/Progress/Custom categorization
 - [x] **Local File Storage** - Photos saved to `public/uploads/photos/` with Prisma metadata
 
+### Phase 8: Settings Persistence to Database ✅
+- [x] **Extended Prisma Schema** - Added `profile`, `unitsPrefs`, `notificationPrefs`, `appearance` JSON fields to Settings model
+- [x] **Database Migration** - Applied successfully (20261127040800_add_settings_fields)
+- [x] **Settings Service** - Added `updateProfile`, `updateUnitsPrefs`, `updateNotificationPrefs`, `updateAppearance` methods
+- [x] **API Route** - Updated `/api/settings` PUT to handle JSON field stringification
+- [x] **React Hook** - Created `useSettings` hook with full persistence (profile, units, notifications, appearance)
+- [x] **Settings Page Integration** - Connected all 7 sections to database with real-time save
+- [x] **Profile Management** - Name, email, height, weight, age, gender, activity level, goal with auto-calculated metrics (BMI, BMR, TDEE, target calories)
+- [x] **Units & Measures** - Weight (kg/lbs), height (cm/ft-in), distance (km/mi), energy (kcal/kJ), temperature (°C/°F)
+- [x] **Notifications** - Workout reminders, meal reminders, progress updates, weekly report, streak alerts, coach insights
+- [x] **Appearance** - Theme (system/dark/light), accent color (5 options), density (comfortable/compact/spacious)
+- [x] **Data Persistence** - All settings survive application restarts, verified via curl
+
 ## Implemented Features
 
 ### Dashboard (Premium)
@@ -156,7 +169,7 @@ Premium personal fitness and body transformation application. Local-first archit
 - **DailyCheckIn**: Readiness scoring (mood, energy, stress, etc.)
 - **SocialMeal**: Estimated macros for untracked meals
 - **PersonalRecord**: PR tracking by type (max_weight, max_reps, max_volume)
-- **Settings**: Theme, units, language, notifications, backup, nutrition targets
+- **Settings**: Theme, units, language, notifications, backup, nutrition targets, profile, unitsPrefs, notificationPrefs, appearance
 
 ### Service Layer (12 services)
 - Full CRUD for all models
@@ -164,6 +177,7 @@ Premium personal fitness and body transformation application. Local-first archit
 - TypeScript types for all operations
 - Proper error handling
 - **nutrition.ts**: Favorites, recipes, meal operations, copy/duplicate
+- **settings.ts**: Profile, units, notifications, appearance persistence
 
 ### API Routes (18 resource groups)
 - RESTful endpoints with user isolation
@@ -172,6 +186,7 @@ Premium personal fitness and body transformation application. Local-first archit
 - JSON responses with proper status codes
 - **/api/food-favorites** - GET/POST/DELETE
 - **/api/recipes** - GET/POST/PUT/DELETE + create-meal
+- **/api/settings** - GET/PUT with JSON field support
 
 ### UI Components
 - Button (4 variants, 4 sizes, loading state)
@@ -181,6 +196,9 @@ Premium personal fitness and body transformation application. Local-first archit
 - Sidebar (collapsible, responsive)
 - Bottom Navigation (mobile)
 - Charts: 6 chart components + MetricCard + FitnessScore
+- Exercise3DViewer (React Three Fiber)
+- Photo upload with camera/gallery
+- Photo comparison slider
 
 ## Verified Working (Tested via curl)
 - ✅ `/api/workouts` - 4 workouts with exercises
@@ -202,7 +220,8 @@ Premium personal fitness and body transformation application. Local-first archit
 - ✅ `/api/checkins` - 14 days of check-ins
 - ✅ `/api/social-meals` - 3 social meals
 - ✅ `/api/records` - CRUD tested (created new PR)
-- ✅ `/api/settings` - Settings retrieved
+- ✅ `/api/settings` - Settings retrieved with all JSON fields
+- ✅ `/api/settings` PUT - Profile, units, notifications, appearance persistence
 - ✅ All 9 dashboard pages render (200 OK)
 - ✅ Workout pages: /workouts, /workouts/routines, /workouts/session/new, /workouts/session/[id], /workouts/routine/new
 - ✅ Data persists after server restart
@@ -242,13 +261,13 @@ Premium personal fitness and body transformation application. Local-first archit
 - [x] Timeline view with date grouping
 - [ ] Export functionality (ZIP)
 
-### Settings
-- [ ] Profile management (save to database)
-- [ ] Units conversion (persist to settings)
-- [ ] Theme customization (accent color, density)
+### Settings ✅
+- [x] Profile management (save to database)
+- [x] Units conversion (persist to settings)
+- [x] Theme customization (accent color, density)
 - [ ] Data export/import (JSON, CSV)
 - [ ] Backup/restore
-- [ ] Notification preferences
+- [x] Notification preferences
 
 ### Advanced
 - [ ] PWA support (service worker, manifest)
@@ -329,10 +348,11 @@ npm run lint         # Run ESLint
 - Optional: Local health data imports later
 
 ## Next Steps
-1. Complete Settings persistence to database (profile, units, theme)
-2. Add PWA support (service worker, manifest, offline)
-3. Write tests (unit, integration, E2E)
-4. Plate calculator & 1RM estimator
-5. 3D body visualization (React Three Fiber)
-6. Progress charts with Recharts
-7. Body measurements tracker
+1. Add PWA support (service worker, manifest, offline)
+2. Write tests (unit, integration, E2E)
+3. Plate calculator & 1RM estimator
+4. 3D body visualization (React Three Fiber)
+5. Progress charts with Recharts
+6. Body measurements tracker
+7. Data export/import (JSON, CSV)
+8. Backup/restore

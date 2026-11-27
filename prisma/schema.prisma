@@ -425,6 +425,11 @@ model Settings {
   targetCarbs     Float?  @default(250)
   targetFat       Float?  @default(85)
   targetFiber     Float?  @default(30)
+  // Extended settings (JSON fields)
+  profile         String? // JSON string
+  unitsPrefs      String? // JSON string
+  notificationPrefs String? // JSON string
+  appearance      String? // JSON string
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
