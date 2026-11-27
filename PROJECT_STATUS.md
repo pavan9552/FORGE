@@ -97,6 +97,22 @@ Premium personal fitness and body transformation application. Local-first archit
 - [x] **Exercise-Specific Config** - Reads target rep range from routine or exercise config
 - [x] **Build Passing** - TypeScript strict mode, no errors
 
+### Phase 7: Exercise Library & Interactive 3D Tutorials ✅
+- [x] **Exercise Library API** - Connected exercises page to database with search, filter, sort, favorites
+- [x] **Exercise Detail Pages** - `/exercises/[id]` with full exercise info, history, progress tabs
+- [x] **Exercise History API** - `/api/exercises/[id]/history` showing workout sessions with sets/volume
+- [x] **Exercise Config Favorites** - Toggle favorite exercises with star icon
+- [x] **3D Exercise Viewer** - React Three Fiber component with animated models per exercise category
+- [x] **Muscle Highlighting** - Interactive 3D model with clickable muscle groups (color-coded)
+- [x] **Auto-Rotating Animation** - Smooth auto-rotation with play/pause controls
+- [x] **Fullscreen Mode** - Expand 3D viewer for detailed examination
+- [x] **Photo Upload System** - Camera + gallery upload with drag-drop, preview grid
+- [x] **Camera Capture** - Direct camera access with capture button (environment facing)
+- [x] **Photo Comparison Slider** - Interactive before/after slider with photo selectors
+- [x] **Photo Modal View** - Full-screen photo viewer with metadata, download
+- [x] **Photo Tags & Types** - Front/Side/Back/Progress/Custom categorization
+- [x] **Local File Storage** - Photos saved to `public/uploads/photos/` with Prisma metadata
+
 ## Implemented Features
 
 ### Dashboard (Premium)
@@ -217,14 +233,13 @@ Premium personal fitness and body transformation application. Local-first archit
 ### Progress
 - [ ] Body measurements tracker with tape measure guide
 - [ ] Weight/body fat charts (Recharts with custom gradients)
-- [ ] Progress photo comparison slider
 - [ ] 3D body visualization (React Three Fiber)
 - [ ] Goal tracking with milestones
 
-### Photos
-- [ ] Photo upload with camera support
-- [ ] Side-by-side comparison slider
-- [ ] Timeline view with date grouping
+### Photos ✅
+- [x] Photo upload with camera support
+- [x] Side-by-side comparison slider
+- [x] Timeline view with date grouping
 - [ ] Export functionality (ZIP)
 
 ### Settings
@@ -314,9 +329,10 @@ npm run lint         # Run ESLint
 - Optional: Local health data imports later
 
 ## Next Steps
-1. Implement Photo Upload functionality (camera + gallery)
-2. Complete Settings persistence to database (profile, units, theme)
-3. Add PWA support (service worker, manifest, offline)
-4. Write tests (unit, integration, E2E)
-5. Plate calculator & 1RM estimator
-6. 3D body visualization (React Three Fiber)
+1. Complete Settings persistence to database (profile, units, theme)
+2. Add PWA support (service worker, manifest, offline)
+3. Write tests (unit, integration, E2E)
+4. Plate calculator & 1RM estimator
+5. 3D body visualization (React Three Fiber)
+6. Progress charts with Recharts
+7. Body measurements tracker

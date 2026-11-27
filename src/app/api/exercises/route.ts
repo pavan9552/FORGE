@@ -10,7 +10,26 @@ export async function GET(request: NextRequest) {
     const search = searchParams.get('search') ?? undefined;
     const limit = searchParams.get('limit') ? parseInt(searchParams.get('limit')!) : undefined;
 
-    const exercises = await exerciseService.getAll(userId, { category, search, take: limit });
+    const where: any = {
+      ...(userId ? { OR: [{ userId }, { userId: null }] } : { userId: null }),
+      ...(category ? { category } : {}),
+      ...(search ? { name: { contains: search } } : {}),
+    };
+
+    const exercises = await prisma.exercise.findMany({
+      where,
+      take: limit,
+      orderBy: [{ isCustom: 'asc' }, { category: 'asc' }, { name: 'asc' }],
+      include: {
+        exerciseConfigs: userId ? { where: { userId } } : false,
+        _count: {
+          select: {
+            workoutRoutineExercises: true,
+            workoutSessionExercises: true,
+          },
+        },
+      },
+    });
     return NextResponse.json(exercises);
   });
 }

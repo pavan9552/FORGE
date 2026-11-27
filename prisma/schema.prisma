@@ -215,20 +215,24 @@ model Measurement {
 }
 
 model ProgressPhoto {
-  id        String   @id @default(cuid())
-  type      String   // front, side, back, pose
-  path      String   // filesystem path
-  width     Int?
-  height    Int?
-  date      DateTime @default(now())
-  weight    Float?   // kg at time of photo
-  bodyFat   Float?   // percentage at time of photo
-  notes     String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id            String   @id @default(cuid())
+  type          String   // front, side, back, pose, progress, custom
+  label         String   // user-friendly label
+  url           String   // public URL to the photo
+  thumbnailUrl  String?  // public URL to thumbnail
+  path          String   // filesystem path
+  width         Int?
+  height        Int?
+  date          DateTime @default(now())
+  weight        Float?   // kg at time of photo
+  bodyFat       Float?   // percentage at time of photo
+  notes         String?
+  tags          String   @default("") // comma-separated tags
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model CardioSession {

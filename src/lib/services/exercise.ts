@@ -120,4 +120,20 @@ export const exerciseService = {
       },
     });
   },
+
+  async getFavorites(userId: string) {
+    return prisma.exerciseConfig.findMany({
+      where: { userId, isFavorite: true },
+      include: { exercise: true },
+      orderBy: { sortOrder: 'asc' },
+    });
+  },
+
+  async toggleFavorite(userId: string, exerciseId: string, isFavorite: boolean) {
+    return prisma.exerciseConfig.upsert({
+      where: { userId_exerciseId: { userId, exerciseId } },
+      update: { isFavorite },
+      create: { userId, exerciseId, isFavorite },
+    });
+  },
 };
