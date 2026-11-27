@@ -4,9 +4,9 @@ import { analyzeProgression, getAllExerciseProgressions } from '@/lib/services/p
 import { headers } from 'next/headers';
 
 export async function GET(request: NextRequest) {
-  // Force dynamic by reading headers
-  headers();
   return withUser(request, async (userId) => {
+    // Force dynamic by reading headers
+    headers();
     try {
       const { searchParams } = new URL(request.url);
       const exerciseId = searchParams.get('exerciseId');

@@ -417,7 +417,14 @@ export const lifestyleService = {
   },
 
   async createSocialMeal(userId: string, data: Prisma.SocialMealUncheckedCreateInput) {
-    return prisma.socialMeal.create({ data: { ...data, userId } });
+    const { date, ...rest } = data;
+    return prisma.socialMeal.create({
+      data: {
+        ...rest,
+        userId,
+        date: date ? new Date(date) : new Date()
+      }
+    });
   },
 
   async updateSocialMeal(id: string, data: Prisma.SocialMealUpdateInput) {

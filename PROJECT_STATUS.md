@@ -174,6 +174,24 @@ Premium personal fitness and body transformation application. Local-first archit
 - [x] **Composition Trend Classification** - fat_loss, muscle_loss, recomposition, fat_gain, maintenance
 - [x] **Fat-Loss API** - `/api/fatloss` with `type=dashboard|trend|weekly` query params
 
+### Phase 11: Lifestyle, Recovery & Habits ✅
+- [x] **Lifestyle Page Complete Rewrite** - `/src/app/(dashboard)/lifestyle/page.tsx` (1300+ lines) with real API integration
+- [x] **Water Tracking** - Daily goal (default 3.5L), quick-add buttons (250ml, 500ml, 1L, +250ml), custom quantity input, history view with weekly sparkline
+- [x] **Sleep Tracking** - Bedtime/wake-up datetime pickers, duration auto-calculation, quality slider (1-10), notes field, weekly trend chart with duration & quality lines
+- [x] **Habits System** - Custom habits + 10 predefined templates: Workout Completed, Protein Target Hit, Calories Target Hit, Steps Target Hit, Water Target Hit, Sleep Target Hit, Creatine Taken, Cardio Session, Stretching Session, Mobility Work
+- [x] **Habit Streaks** - Calculated from completions (consecutive days), sorted by completion status then streak length, no shame-based messaging
+- [x] **Habit UI** - Expandable cards with streak badge, frequency display, completion toggle, edit/delete actions, streak visualization (last 7 days)
+- [x] **Add Habit Modal** - Tabbed interface: Predefined Templates (10 habits with icons/colors) vs Custom Creation (name, description, frequency, target, unit, icon, color, reminder time)
+- [x] **Flexible Eating / Social Meals** - 8 meal types: Party, Birthday, Wedding, Restaurant, Travel, Festival, Social Meal, Treat Meal with optional estimated macros (calories, protein, carbs, fat) and location/notes
+- [x] **No-Shame UX** - Treat meals marked with orange "Treat Meal" badge (not "Cheat Meal"), supportive language throughout
+- [x] **Daily Readiness Check-In** - 7-factor scoring: Mood, Energy, Stress, Soreness, Motivation, Appetite, Digestion (all 1-10), inverted stress/soreness, outputs 0-100 readiness score with color-coded guidance (Train Hard / Train Smart / Prioritize Recovery)
+- [x] **Real-Time Metric Cards** - Steps, Water, Sleep, HRV with current vs target, weekly sparklines, live updates after mutations
+- [x] **Weekly Trend Charts** - Custom SVG sparklines for steps, water, sleep duration/quality, HRV
+- [x] **All APIs Integrated** - `/api/habits` (GET/POST/PUT/DELETE + completions), `/api/water` (GET/POST), `/api/sleep` (GET/POST), `/api/social-meals` (GET/POST), `/api/steps` (GET), `/api/checkins` (GET/POST)
+- [x] **Database Models Already Existed** - WaterEntry, SleepEntry, Habit, HabitCompletion, SocialMeal, DailyCheckIn, CreatineEntry from previous phases
+- [x] **Build Passing** - TypeScript strict mode, no errors
+- [x] **Dev Server Running** - All 11 dashboard pages render (200 OK)
+
 ## Implemented Features
 
 ### Dashboard (Premium)
