@@ -227,6 +227,32 @@ Premium personal fitness and body transformation application. Local-first archit
 - [x] **No Medical/Extreme/Shaming Content** - Supportive, evidence-based language only
 - [x] **Build Passing** - TypeScript strict mode, no errors
 
+### Phase 12: Complete Analytics & Reporting System ✅
+- [x] **Analytics Service** - `src/lib/services/analytics.ts` (~900 lines) with comprehensive data aggregation
+- [x] **Weekly Reports** - `generateWeeklyReport()` aggregates workouts, cardio, steps, nutrition, weight, sleep, hydration, habits across current vs previous period
+- [x] **Monthly Reports** - `generateMonthlyReport()` with body composition trends, workout consistency, strength progression, nutrition consistency, cardio progression, habit progression, photo timeline
+- [x] **Chart Data Service** - `getChartData()` returns ChartSeries for weight, bodyFat, workouts, volume, calories, protein, steps, sleep (dual duration/quality), water
+- [x] **Trend Calculation** - `calculateTrend()` computes current/previous averages, change, changePercent, direction (up/down/stable) with statistical significance
+- [x] **Insight Categorization** - 4 insight types: Facts (observed data points), Trends (directional changes with %), Estimates (projections with confidence), Recommendations (actionable with priority)
+- [x] **API Routes** (all dynamic with `headers()` pattern for cacheComponents compatibility):
+  - `/api/analytics/weekly` - WeeklyReport with insights, period comparison
+  - `/api/analytics/monthly` - MonthlyReport with trends and progression
+  - `/api/analytics/insights` - Categorized insights (facts/trends/estimates/recommendations) with priority sorting
+  - `/api/analytics/charts` - ChartSeries for any metric with date range filtering
+- [x] **Analytics Dashboard Page** - `/src/app/(dashboard)/analytics/page.tsx` (~1000 lines) with:
+  - 4 view modes: Weekly Report, Monthly Report, Insights, Charts
+  - Date range selector with 5 presets (7d/30d/90d/6m/1y) + custom range
+  - Tabbed insights view (Facts/Trends/Estimates/Recommendations) with animated cards
+  - Status cards (Workouts, Volume, Calories, Protein) with trend indicators
+  - Interactive charts using Recharts (LineChart, BarChart, DualLineChart for sleep)
+  - Chart metric selector with 9 metrics (weight, bodyFat, workouts, volume, calories, protein, steps, sleep, water)
+  - InsightCard component with type-specific UI (color coding, badges, trend bars)
+  - Loading skeletons, error states, empty states
+- [x] **Premium UI/UX** - Framer Motion animations, smooth transitions, gradient backgrounds, responsive grid
+- [x] **Date Range Filtering** - Works across all reports and charts with consistent period comparison
+- [x] **Insufficient Data Handling** - Returns null trends, empty arrays with metadata instead of crashing
+- [x] **Build Passing** - TypeScript strict mode, no errors, all dynamic routes properly configured
+
 ## Implemented Features
 
 ### Dashboard (Premium)
@@ -272,7 +298,7 @@ Premium personal fitness and body transformation application. Local-first archit
 - **PersonalRecord**: PR tracking by type (max_weight, max_reps, max_volume)
 - **Settings**: Theme, units, language, notifications, backup, nutrition targets, profile, unitsPrefs, notificationPrefs, appearance
 
-### Service Layer (14 services)
+### Service Layer (15 services)
 - Full CRUD for all models
 - Specialized queries (daily/weekly totals, PR checking, etc.)
 - TypeScript types for all operations
@@ -281,8 +307,9 @@ Premium personal fitness and body transformation application. Local-first archit
 - **settings.ts**: Profile, units, notifications, appearance persistence
 - **fatloss.ts**: Comprehensive fat-loss intelligence analytics (dashboard, trends, weekly reports, correlations)
 - **coach.ts**: Local fitness intelligence engine (11 data domains, 14 insight types, weekly aggregation, progression integration)
+- **analytics.ts**: Complete analytics & reporting (weekly/monthly reports, 4 insight types, chart data for 9 metrics, trend calculation)
 
-### API Routes (20 resource groups)
+### API Routes (21 resource groups)
 - RESTful endpoints with user isolation
 - Consistent error handling via `withUser` utility
 - Query parameters for filtering/pagination
@@ -292,6 +319,10 @@ Premium personal fitness and body transformation application. Local-first archit
 - **/api/settings** - GET/PUT with JSON field support
 - **/api/fatloss** - GET with dashboard/trend/weekly modes, correlation analysis
 - **/api/coach** - GET with `type=insights|summary`, `days`, `includeProgressions` params
+- **/api/analytics/weekly** - WeeklyReport with insights, period comparison
+- **/api/analytics/monthly** - MonthlyReport with trends and progression
+- **/api/analytics/insights** - Categorized insights (facts/trends/estimates/recommendations)
+- **/api/analytics/charts** - ChartSeries for any metric with date range filtering
 
 ### UI Components
 - Button (4 variants, 4 sizes, loading state)
@@ -304,6 +335,10 @@ Premium personal fitness and body transformation application. Local-first archit
 - Exercise3DViewer (React Three Fiber)
 - Photo upload with camera/gallery
 - Photo comparison slider
+- **Analytics Dashboard** - 4 view modes (weekly/monthly/insights/charts), date range selector, tabbed insights, interactive Recharts
+- **InsightCard** - Type-specific rendering for Facts/Trends/Estimates/Recommendations with color coding
+- **StatusCard** - Metric cards with trend indicators
+- **Chart Components** - LineChartComponent, BarChartComponent, DualLineChartComponent (sleep dual-axis)
 
 ## Verified Working (Tested via curl)
 - ✅ `/api/workouts` - 4 workouts with exercises
@@ -342,7 +377,11 @@ Premium personal fitness and body transformation application. Local-first archit
 - ✅ `/api/fatloss?type=weekly` - Weekly report with insights
 - ✅ `/api/coach` - Fitness intelligence insights with all 14 categories
 - ✅ `/api/coach?type=summary` - Weekly summary aggregation
-- ✅ All 11 dashboard pages render (200 OK)
+- ✅ `/api/analytics/weekly` - WeeklyReport with period comparison, domain facts, insights
+- ✅ `/api/analytics/monthly` - MonthlyReport with body comp trends, progression, photo timeline
+- ✅ `/api/analytics/insights` - Categorized insights (facts/trends/estimates/recommendations)
+- ✅ `/api/analytics/charts` - ChartSeries for 9 metrics (weight, bodyFat, workouts, volume, calories, protein, steps, sleep, water)
+- ✅ All 12 dashboard pages render (200 OK)
 - ✅ Workout pages: /workouts, /workouts/routines, /workouts/session/new, /workouts/session/[id], /workouts/routine/new
 - ✅ Data persists after server restart
 
