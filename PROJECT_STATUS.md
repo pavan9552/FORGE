@@ -192,6 +192,41 @@ Premium personal fitness and body transformation application. Local-first archit
 - [x] **Build Passing** - TypeScript strict mode, no errors
 - [x] **Dev Server Running** - All 11 dashboard pages render (200 OK)
 
+### Phase 11: FORGE Fitness Coach & Local Intelligence Engine ✅
+- [x] **Core Fitness Intelligence Service** - `src/lib/services/coach.ts` (~600 lines) with complete local analysis engine
+- [x] **11 Data Domain Aggregation** - Workouts, nutrition (calories/protein/carbs/fat), weight trends, 7-day rolling average, cardio, steps, sleep, hydration, habits, recovery/check-ins, measurements, social meals, consistency
+- [x] **Weekly Summary Generation** - `calculateWeeklySummary()` computes 8-category metrics across all domains with targets and adherence
+- [x] **14 Insight Categories** with transparent rule-based logic:
+  1. **Progressive Overload** - Uses progression service (ready_for_weight, needs_more_reps, stalled, regressing)
+  2. **Protein Intake** - Gap analysis vs target (2.2g/kg or user setting)
+  3. **Workout Consistency** - Frequency vs 3x/week minimum, overreaching at 5+
+  4. **Recovery/Readiness** - 7-factor check-in score (high/low triggers)
+  5. **Sleep Duration** - <7h flagged, <6h high priority
+  6. **Weight Trend** - 7-day rolling average rate, sustainable range (0.5-1kg/week)
+  7. **Strength Retention** - Volume decline during weight loss triggers protein/heavy compound guidance
+  8. **Plateau Detection** - Stalled exercises (4+ sessions) with specific recommendations
+  9. **Weekly Summary** - Consolidated metrics card
+  10. **Training Balance** - Push/pull/legs volume ratios, cardio:strength balance
+  11. **Hydration** - <2.5L flagged, target 3L+
+  12. **Step Count** - <7000 flagged, <5000 high priority, NEAT awareness
+  13. **Habit Consistency** - <60% completion rate triggers keystone habit focus
+  14. **Social Meals** - >3/week flagged, suggests 1-2/week for adherence
+- [x] **Evidence-Based Insights** - Every insight includes DataPoint array with actual values, trends, context
+- [x] **Priority Sorting** - High/medium/low with color-coded left borders (red/orange/green)
+- [x] **API Route** - `/api/coach` with `type=insights|summary`, `days`, `includeProgressions` params
+- [x] **Chat Interface** - Rule-based responses for protein, sleep, workout progression, weight, recovery queries
+- [x] **Coach Page Rewrite** - `/src/app/(dashboard)/coach/page.tsx` (~450 lines) with:
+  - Status cards (Readiness, Recovery, Strain)
+  - Expandable insight cards with data point grids
+  - Weekly summary card (8 metrics)
+  - Dynamic icon/color mapping for insight types
+  - Loading/error states with skeleton screens
+  - Chat interface with contextual suggestions
+- [x] **Modular Architecture** - Ready for future Ollama integration via configurable engine
+- [x] **Zero API Keys** - Fully local, no external dependencies
+- [x] **No Medical/Extreme/Shaming Content** - Supportive, evidence-based language only
+- [x] **Build Passing** - TypeScript strict mode, no errors
+
 ## Implemented Features
 
 ### Dashboard (Premium)
@@ -237,7 +272,7 @@ Premium personal fitness and body transformation application. Local-first archit
 - **PersonalRecord**: PR tracking by type (max_weight, max_reps, max_volume)
 - **Settings**: Theme, units, language, notifications, backup, nutrition targets, profile, unitsPrefs, notificationPrefs, appearance
 
-### Service Layer (13 services)
+### Service Layer (14 services)
 - Full CRUD for all models
 - Specialized queries (daily/weekly totals, PR checking, etc.)
 - TypeScript types for all operations
@@ -245,8 +280,9 @@ Premium personal fitness and body transformation application. Local-first archit
 - **nutrition.ts**: Favorites, recipes, meal operations, copy/duplicate
 - **settings.ts**: Profile, units, notifications, appearance persistence
 - **fatloss.ts**: Comprehensive fat-loss intelligence analytics (dashboard, trends, weekly reports, correlations)
+- **coach.ts**: Local fitness intelligence engine (11 data domains, 14 insight types, weekly aggregation, progression integration)
 
-### API Routes (19 resource groups)
+### API Routes (20 resource groups)
 - RESTful endpoints with user isolation
 - Consistent error handling via `withUser` utility
 - Query parameters for filtering/pagination
@@ -255,6 +291,7 @@ Premium personal fitness and body transformation application. Local-first archit
 - **/api/recipes** - GET/POST/PUT/DELETE + create-meal
 - **/api/settings** - GET/PUT with JSON field support
 - **/api/fatloss** - GET with dashboard/trend/weekly modes, correlation analysis
+- **/api/coach** - GET with `type=insights|summary`, `days`, `includeProgressions` params
 
 ### UI Components
 - Button (4 variants, 4 sizes, loading state)
@@ -303,7 +340,9 @@ Premium personal fitness and body transformation application. Local-first archit
 - ✅ `/api/fatloss` - Fat-loss intelligence dashboard
 - ✅ `/api/fatloss?type=trend` - 90-day trend analysis with correlations
 - ✅ `/api/fatloss?type=weekly` - Weekly report with insights
-- ✅ All 10 dashboard pages render (200 OK)
+- ✅ `/api/coach` - Fitness intelligence insights with all 14 categories
+- ✅ `/api/coach?type=summary` - Weekly summary aggregation
+- ✅ All 11 dashboard pages render (200 OK)
 - ✅ Workout pages: /workouts, /workouts/routines, /workouts/session/new, /workouts/session/[id], /workouts/routine/new
 - ✅ Data persists after server restart
 

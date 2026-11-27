@@ -11,3 +11,4 @@ export * from './settings';
 export * from './workout-routine';
 export * from './progression';
 export * from './fatloss';
+export * from './coach';
