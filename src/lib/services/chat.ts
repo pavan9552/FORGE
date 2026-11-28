@@ -27,6 +27,29 @@ export interface ParsedWorkout {
   notes?: string;
 }
 
+export interface ParsedFullWorkout {
+  workoutType?: string; // e.g., 'push', 'pull', 'legs', 'full_body'
+  exercises: Array<{
+    exerciseId: string;
+    exerciseName: string;
+    confidence: number;
+    sets: Array<{
+      weight: number;
+      reps: number;
+      rir?: number;
+      rpe?: number;
+      isWarmup?: boolean;
+    }>;
+    notes?: string;
+    isIncomplete?: boolean; // missing weight or reps
+    missingFields?: string[];
+  }>;
+  date: Date;
+  duration?: number; // minutes
+  rpe?: number; // session RPE
+  notes?: string;
+}
+
 export interface ParsedNutrition {
   foods: Array<{
     foodId: string;
@@ -300,10 +323,21 @@ function parseWeightReps(input: string): Array<{ weight: number; reps: number; r
   // Track weights that have been matched by multi-rep patterns to avoid duplicate single-set matches
   const matchedWeights = new Set<number>();
 
+  // Match: "100kg for 5 reps" or "100kg 5 reps" - weight followed by "for" and reps
+  const weightForRepsPattern = /(\d+(?:\.\d+)?)\s*(?:kg|kgs|kilos?|lbs?|pounds?)?\s*(?:for|x|×)?\s*(\d+)\s*reps?/gi;
+  let match;
+  while ((match = weightForRepsPattern.exec(input)) !== null) {
+    const weight = parseFloat(match[1]);
+    const reps = parseInt(match[2], 10);
+    if (!matchedWeights.has(weight)) {
+      sets.push({ weight, reps });
+    }
+    matchedWeights.add(weight);
+  }
+
   // Match: weight followed by reps (comma-separated: "60kg x 10, 9, 8")
   // Only match if there's a comma in the reps part
   const weightRepPattern = /(\d+(?:\.\d+)?)\s*(?:kg|kgs|kilos?|lbs?|pounds?)?\s*[x×]\s*(\d+(?:,\s*\d+)+)/gi;
-  let match;
   while ((match = weightRepPattern.exec(input)) !== null) {
     const weight = parseFloat(match[1]);
     const repsStr = match[2];
@@ -334,6 +368,18 @@ function parseWeightReps(input: string): Array<{ weight: number; reps: number; r
     if (!matchedWeights.has(weight)) {
       const reps = parseInt(match[2], 10);
       sets.push({ weight, reps });
+    }
+  }
+
+  // Match: "3 sets of 8" or "3x8" (no weight specified - bodyweight)
+  const setsOnlyPattern = /(\d+)\s*(?:sets?|x)\s*(?:of\s*)?(\d+)(?!\s*(?:at|@))/gi;
+  while ((match = setsOnlyPattern.exec(input)) !== null) {
+    const setCount = parseInt(match[1], 10);
+    const reps = parseInt(match[2], 10);
+    // Only add if this pattern hasn't been captured by weight patterns (check context)
+    // Use weight 0 to indicate bodyweight
+    for (let i = 0; i < setCount; i++) {
+      sets.push({ weight: 0, reps });
     }
   }
 
@@ -443,6 +489,180 @@ export async function parseWorkoutMessage(userInput: string, exercises: Array<{ 
     sets,
     date: new Date(),
   };
+}
+
+// Parse a full workout with multiple exercises from a natural language message
+export async function parseFullWorkoutMessage(userInput: string, exercises: Array<{ id: string; name: string; category: string; muscleGroup: string[]; equipment: string; synonyms: string[] }>): Promise<ParsedFullWorkout | null> {
+  const input = normalizeText(userInput);
+
+  // Detect workout type
+  let workoutType: string | undefined;
+  const typePatterns = {
+    'push': ['push day', 'push workout', 'chest shoulder tricep', 'chest shoulders triceps'],
+    'pull': ['pull day', 'pull workout', 'back bicep', 'back biceps'],
+    'legs': ['leg day', 'leg workout', 'legs workout', 'lower body'],
+    'full_body': ['full body', 'fullbody', 'total body'],
+    'upper': ['upper body', 'upperbody', 'upper workout'],
+    'lower': ['lower body', 'lowerbody', 'lower workout'],
+  };
+
+  for (const [type, patterns] of Object.entries(typePatterns)) {
+    for (const pattern of patterns) {
+      if (input.includes(pattern)) {
+        workoutType = type;
+        break;
+      }
+    }
+    if (workoutType) break;
+  }
+
+  // Split message into exercise segments
+  // Look for patterns like "bench press 60kg x 10" followed by another exercise
+  const exerciseSegments = splitIntoExerciseSegments(input, exercises);
+
+  const parsedExercises: ParsedFullWorkout['exercises'] = [];
+
+  for (const segment of exerciseSegments) {
+    const exerciseMatch = await identifyExercise(segment, exercises);
+    if (!exerciseMatch || exerciseMatch.confidence < 0.3) continue;
+
+    const sets = parseWeightReps(segment);
+
+    // Check for incomplete data
+    const missingFields: string[] = [];
+    const isIncomplete = sets.some(s => s.weight === 0 || s.reps === 0) || sets.length === 0;
+    if (sets.some(s => s.weight === 0)) missingFields.push('weight');
+    if (sets.some(s => s.reps === 0)) missingFields.push('reps');
+    if (sets.length === 0) missingFields.push('sets');
+
+    // Check if this exercise already exists (avoid duplicates from overlapping segments)
+    const existingIndex = parsedExercises.findIndex(e => e.exerciseId === exerciseMatch.exerciseId);
+    if (existingIndex >= 0) {
+      // Merge sets if the new one has more complete data
+      const existing = parsedExercises[existingIndex];
+      if (!isIncomplete && existing.isIncomplete) {
+        parsedExercises[existingIndex] = {
+          ...exerciseMatch,
+          confidence: exerciseMatch.confidence,
+          sets: sets.length > 0 ? sets : [{ weight: 0, reps: 0 }],
+          isIncomplete,
+          missingFields: missingFields.length > 0 ? missingFields : undefined,
+        };
+      } else if (!isIncomplete && !existing.isIncomplete) {
+        // Both complete - keep the one with more sets or higher confidence
+        if (sets.length > existing.sets.length || exerciseMatch.confidence > existing.confidence) {
+          parsedExercises[existingIndex] = {
+            ...exerciseMatch,
+            confidence: exerciseMatch.confidence,
+            sets: sets.length > 0 ? sets : [{ weight: 0, reps: 0 }],
+            isIncomplete,
+            missingFields: missingFields.length > 0 ? missingFields : undefined,
+          };
+        }
+      }
+    } else {
+      parsedExercises.push({
+        exerciseId: exerciseMatch.exerciseId,
+        exerciseName: exerciseMatch.exerciseName,
+        confidence: exerciseMatch.confidence,
+        sets: sets.length > 0 ? sets : [{ weight: 0, reps: 0 }], // placeholder for incomplete
+        isIncomplete,
+        missingFields: missingFields.length > 0 ? missingFields : undefined,
+      });
+    }
+  }
+
+  // Also try to parse duration and session RPE
+  const durationMatch = input.match(/(\d+)\s*(?:min|mins|minutes)/);
+  const sessionRpeMatch = input.match(/(?:session\s+)?rpe\s*[=:]?\s*(\d+(?:\.\d+)?)/i);
+
+  if (parsedExercises.length === 0) return null;
+
+  return {
+    workoutType,
+    exercises: parsedExercises,
+    date: new Date(),
+    duration: durationMatch ? parseInt(durationMatch[1], 10) : undefined,
+    rpe: sessionRpeMatch ? parseFloat(sessionRpeMatch[1]) : undefined,
+  };
+}
+
+// Split a message into individual exercise segments
+function splitIntoExerciseSegments(input: string, exercises: Array<{ id: string; name: string; category: string; muscleGroup: string[]; equipment: string; synonyms: string[] }>): string[] {
+  const segments: string[] = [];
+
+  // First, try to split by exercise names with their data
+  // Pattern: exercise name followed by numbers/weights
+  const exerciseDataPattern = /([a-z\s]+(?:press|squat|deadlift|row|pull|push|curl|raise|extension|fly|dip|plank|lunge|thrust|crunch|twist|run|walk|cycle|row|swim|hiit))\s+(\d+(?:\.\d+)?\s*(?:kg|kgs|lbs|pounds?)?\s*[x×]\s*\d+(?:[,\s]+\d+)*)/gi;
+
+  let lastIndex = 0;
+  let match;
+
+  while ((match = exerciseDataPattern.exec(input)) !== null) {
+    const fullMatch = match[0];
+    const exerciseName = match[1].trim();
+    const data = match[2].trim();
+
+    // Include text before this match if it's substantial
+    const beforeText = input.slice(lastIndex, match.index).trim();
+    if (beforeText.length > 10 && !segments.some(s => s.includes(beforeText))) {
+      segments.push(beforeText);
+    }
+
+    segments.push(`${exerciseName} ${data}`);
+    lastIndex = match.index + fullMatch.length;
+  }
+
+  // Add remaining text
+  const remaining = input.slice(lastIndex).trim();
+  if (remaining.length > 5) {
+    segments.push(remaining);
+  }
+
+  // If no segments found via pattern, try splitting by common separators
+  if (segments.length === 0) {
+    // Split by ". " or " and " or " then " between exercises
+    const parts = input.split(/(?:\.\s+|\s+and\s+|\s+then\s+|\s*;\s*)/);
+    for (const part of parts) {
+      const trimmed = part.trim();
+      if (trimmed.length > 5) {
+        segments.push(trimmed);
+      }
+    }
+  }
+
+  // If still only one segment, try to detect multiple exercises within it
+  if (segments.length === 1) {
+    const single = segments[0];
+    // Look for multiple exercise names
+    const foundExercises: string[] = [];
+    for (const ex of exercises) {
+      const exName = normalizeText(ex.name);
+      if (single.includes(exName)) {
+        foundExercises.push(exName);
+      }
+      for (const syn of ex.synonyms) {
+        if (single.includes(normalizeText(syn))) {
+          foundExercises.push(exName);
+          break;
+        }
+      }
+    }
+
+    if (foundExercises.length > 1) {
+      // Try to split by the exercise names
+      segments.length = 0;
+      const sortedExercises = foundExercises.sort((a, b) => single.indexOf(a) - single.indexOf(b));
+      for (let i = 0; i < sortedExercises.length; i++) {
+        const start = single.indexOf(sortedExercises[i]);
+        const end = i < sortedExercises.length - 1 ? single.indexOf(sortedExercises[i + 1]) : single.length;
+        const segment = single.slice(start, end).trim();
+        if (segment.length > 3) segments.push(segment);
+      }
+    }
+  }
+
+  return segments.length > 0 ? segments : [input];
 }
 
 function parseQuantityFood(input: string, foods: Array<{ id: string; name: string; category: string; calories: number; protein: number; carbs: number; fat: number; fiber: number; servingSize: number; servingUnit: string; synonyms: string[] }>): Array<{ foodId: string; name: string; quantity: number; unit: string; calories: number; protein: number; carbs: number; fat: number; fiber: number }> {
@@ -636,6 +856,48 @@ export async function generateResponse(
 
   switch (intent) {
     case 'log_workout': {
+      // First try to parse as full workout (multi-exercise)
+      const fullParsed = await parseFullWorkoutMessage(userInput, context.exercises);
+
+      // If full workout parsing found multiple exercises or is more complete, use it
+      if (fullParsed && fullParsed.exercises.length > 1) {
+        const hasIncomplete = fullParsed.exercises.some(e => e.isIncomplete);
+        const exerciseCount = fullParsed.exercises.length;
+
+        // Build summary for confirmation card
+        const exerciseSummaries = fullParsed.exercises.map((ex, i) => {
+          const setsStr = ex.sets.map((s, si) => {
+            if (s.weight === 0 && s.reps === 0) return `Set ${si + 1}: [missing weight/reps]`;
+            if (s.weight === 0) return `Set ${si + 1}: [missing weight] × ${s.reps} reps`;
+            if (s.reps === 0) return `Set ${si + 1}: ${s.weight}kg × [missing reps]`;
+            return `Set ${si + 1}: ${s.weight}kg × ${s.reps} reps${s.rir !== undefined ? ` (RIR ${s.rir})` : ''}${s.rpe !== undefined ? ` (RPE ${s.rpe})` : ''}`;
+          }).join(', ');
+          return `**${ex.exerciseName}** (${Math.round(ex.confidence * 100)}%): ${setsStr}${ex.isIncomplete ? ' ⚠️ incomplete' : ''}`;
+        }).join('\n');
+
+        return {
+          message: `I identified **${exerciseCount} exercise${exerciseCount > 1 ? 's' : ''}**${fullParsed.workoutType ? ` (${fullParsed.workoutType} workout)` : ''}${hasIncomplete ? '. Some exercises have missing data.' : '.'}`,
+          type: 'confirmation',
+          metadata: { parsedFullWorkout: fullParsed },
+          confirmationCard: {
+            title: 'Log Complete Workout',
+            data: {
+              workoutType: fullParsed.workoutType || 'Custom',
+              exercises: exerciseSummaries,
+              duration: fullParsed.duration ? `${fullParsed.duration} min` : 'Not specified',
+              sessionRPE: fullParsed.rpe ? `${fullParsed.rpe}/10` : 'Not specified',
+              date: fullParsed.date.toLocaleDateString(),
+            },
+            actions: [
+              { label: hasIncomplete ? 'Log Anyway (fill later)' : 'Confirm & Log All', action: 'confirm_full_workout', data: { parsedFullWorkout: fullParsed } },
+              { label: 'Edit Exercises', action: 'edit_full_workout', data: { parsedFullWorkout: fullParsed } },
+              { label: 'Cancel', action: 'cancel', data: {} },
+            ],
+          },
+        };
+      }
+
+      // Fall back to single exercise parsing
       const parsed = await parseWorkoutMessage(userInput, context.exercises);
       if (parsed && parsed.confidence >= 0.6) {
         return {
@@ -909,7 +1171,7 @@ export async function executeConfirmation(
   action: string,
   data: Record<string, unknown>,
   profileId: string
-): Promise<{ success: boolean; message: string }> {
+): Promise<{ success: boolean; message: string; type?: string; metadata?: Record<string, unknown> }> {
   try {
     switch (action) {
       case 'confirm_workout': {
@@ -973,6 +1235,100 @@ export async function executeConfirmation(
         });
 
         return { success: true, message: `✅ Logged **${parsed.exerciseName}** — ${parsed.sets.length} set${parsed.sets.length > 1 ? 's' : ''} saved!` };
+      }
+
+      case 'confirm_full_workout': {
+        const parsed = data.parsedFullWorkout as ParsedFullWorkout;
+        // Create or get active workout session
+        let session = await prisma.workoutSession.findFirst({
+          where: { profileId, status: 'active' },
+          orderBy: { startTime: 'desc' },
+        });
+
+        if (!session) {
+          session = await prisma.workoutSession.create({
+            data: {
+              profileId,
+              name: parsed.workoutType ? `${parsed.workoutType.charAt(0).toUpperCase() + parsed.workoutType.slice(1)} Workout ${new Date().toLocaleDateString()}` : `Workout ${new Date().toLocaleDateString()}`,
+              status: 'active',
+              startTime: new Date(),
+              notes: parsed.notes,
+              rpe: parsed.rpe,
+            },
+          });
+        } else {
+          // Update session with workout type and RPE if provided
+          await prisma.workoutSession.update({
+            where: { id: session.id },
+            data: {
+              name: parsed.workoutType ? `${parsed.workoutType.charAt(0).toUpperCase() + parsed.workoutType.slice(1)} Workout ${new Date().toLocaleDateString()}` : session.name,
+              notes: parsed.notes,
+              rpe: parsed.rpe ?? session.rpe,
+            },
+          });
+        }
+
+        let exerciseCount = 0;
+        let totalSets = 0;
+
+        // Add each exercise to session
+        for (let exIndex = 0; exIndex < parsed.exercises.length; exIndex++) {
+          const ex = parsed.exercises[exIndex];
+
+          // Find next available order
+          const existingExercises = await prisma.workoutSessionExercise.findMany({
+            where: { sessionId: session.id },
+            select: { order: true },
+          });
+          const nextOrder = existingExercises.length > 0 ? Math.max(...existingExercises.map(e => e.order)) + 1 : 1;
+
+          // Add exercise to session
+          const sessionExercise = await prisma.workoutSessionExercise.create({
+            data: {
+              sessionId: session.id,
+              exerciseId: ex.exerciseId,
+              order: nextOrder,
+              notes: ex.notes,
+            },
+          });
+
+          exerciseCount++;
+
+          // Add sets - skip incomplete ones (weight=0 or reps=0)
+          for (let i = 0; i < ex.sets.length; i++) {
+            const set = ex.sets[i];
+            // Only log complete sets (has both weight and reps)
+            if (set.weight > 0 && set.reps > 0) {
+              await prisma.workoutSet.create({
+                data: {
+                  sessionExerciseId: sessionExercise.id,
+                  setNumber: i + 1,
+                  weight: set.weight,
+                  reps: set.reps,
+                  rir: set.rir,
+                  rpe: set.rpe,
+                  completed: true,
+                  isWarmup: set.isWarmup || false,
+                  completedAt: new Date(),
+                },
+              });
+              totalSets++;
+            }
+          }
+        }
+
+        // Complete session
+        await prisma.workoutSession.update({
+          where: { id: session.id },
+          data: { status: 'completed', endTime: new Date() },
+        });
+
+        const incompleteExercises = parsed.exercises.filter(e => e.isIncomplete);
+        let message = `✅ Logged **${exerciseCount} exercise${exerciseCount > 1 ? 's' : ''}** (${totalSets} set${totalSets > 1 ? 's' : ''}) to ${parsed.workoutType || 'custom'} workout!`;
+        if (incompleteExercises.length > 0) {
+          message += ` ${incompleteExercises.length} exercise${incompleteExercises.length > 1 ? 's' : ''} had missing data and were skipped. You can add them later from the workout page.`;
+        }
+        return { success: true, message };
       }
 
       case 'confirm_nutrition': {
@@ -1086,6 +1442,17 @@ export async function executeConfirmation(
         // Video generation is handled client-side via the Exercise3DViewer component
         // This confirmation just acknowledges the request
         return { success: true, message: `🎬 Ready to generate video for **${exerciseName}**! Open the Exercise Video Generator page to create and record your 3D animation.` };
+      }
+
+      case 'edit_full_workout': {
+        // Return the parsed full workout data for editing
+        const parsed = data.parsedFullWorkout as ParsedFullWorkout;
+        return {
+          success: true,
+          message: 'edit_full_workout',
+          type: 'edit_full_workout',
+          metadata: { parsedFullWorkout: parsed },
+        };
       }
 
       default:

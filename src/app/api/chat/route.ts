@@ -17,6 +17,17 @@ export async function POST(request: NextRequest) {
       if (action && data) {
         // Execute confirmation action
         const result = await executeConfirmation(action, data, profileId);
+
+        // Handle edit actions that return data for UI editing
+        if (result.type === 'edit_full_workout') {
+          return NextResponse.json({
+            success: result.success,
+            message: result.message,
+            type: result.type,
+            metadata: result.metadata
+          });
+        }
+
         return NextResponse.json({ success: result.success, message: result.message });
       }
 
