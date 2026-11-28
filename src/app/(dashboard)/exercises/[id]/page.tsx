@@ -317,8 +317,6 @@ export default function ExerciseDetailPage({ params }: { params: Promise<{ id: s
       >
         <Exercise3DViewer
           exerciseName={exercise.name}
-          category={exercise.category}
-          primaryMuscles={muscles}
         />
       </motion.div>
 

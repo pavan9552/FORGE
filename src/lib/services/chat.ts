@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma';
 import { analyzeProgression, getAllExerciseProgressions } from './progression';
 import { generateCoachInsights, getWeeklySummary } from './coach';
+import { getExerciseAnimation, getAllExerciseAnimations } from '@/lib/animations/exerciseAnimations';
 
 export interface ChatMessage {
   id: string;
@@ -547,6 +548,13 @@ export async function parseNutritionMessage(userInput: string, foods: Array<{ id
 function detectIntent(userInput: string): string {
   const input = normalizeText(userInput);
 
+  // Video generation requests
+  if (/(generate|create|make|show|record|video|animation|demonstrate|demo).*?(exercise|workout|movement|lift|press|squat|deadlift|row|pull|push|curl|raise|extension)/.test(input) ||
+      /(video|animation|demo).*?(for|of|show).*?(exercise|workout|movement)/.test(input) ||
+      /show me (how to|the) .* (exercise|movement|lift)/.test(input)) {
+    return 'generate_video';
+  }
+
   // Workout logging
   if (/(today|just|did|completed|finished).*?(workout|exercise|set|rep|weight|lift|press|squat|deadlift|row|pull|push|curl)/.test(input) ||
       /(?:^|\s)(did|completed|finished|logged)\s+(?:my\s+)?(?:workout|exercise)/.test(input) ||
@@ -847,10 +855,46 @@ export async function generateResponse(
       };
     }
 
+    case 'generate_video': {
+      const exerciseMatch = await identifyExercise(userInput, context.exercises);
+      if (exerciseMatch && exerciseMatch.confidence >= 0.4) {
+        const animation = getExerciseAnimation(exerciseMatch.exerciseName);
+        if (animation) {
+          return {
+            message: `I can generate a 3D animated video for **${animation.name}**! The video will show proper form with a procedural skeletal model, muscle highlighting, and multiple camera angles.`,
+            type: 'confirmation',
+            metadata: { exerciseId: exerciseMatch.exerciseId, exerciseName: animation.name, animationId: animation.id },
+            confirmationCard: {
+              title: 'Generate Exercise Video',
+              data: {
+                exercise: animation.name,
+                duration: `${animation.duration}s per rep`,
+                primaryMuscles: animation.primaryMuscles.join(', '),
+                equipment: animation.equipment || 'Bodyweight',
+              },
+              actions: [
+                { label: 'Generate Video', action: 'confirm_generate_video', data: { exerciseId: exerciseMatch.exerciseId, exerciseName: animation.name, animationId: animation.id } },
+                { label: 'Cancel', action: 'cancel', data: {} },
+              ],
+            },
+          };
+        } else {
+          return {
+            message: `I found **${exerciseMatch.exerciseName}** but it doesn't have a 3D animation yet. Currently supported exercises: ${Object.values(getAllExerciseAnimations()).map(a => a.name).join(', ')}`,
+            type: 'text',
+          };
+        }
+      }
+      return {
+        message: "Which exercise would you like me to generate a video for? You can say things like 'generate a video for bench press' or 'show me how to do squats'.",
+        type: 'text',
+      };
+    }
+
     default: {
       const responses = [
-        "I'm here to help with your fitness journey! You can ask me to log workouts, track nutrition, check progress, or get exercise guidance.",
-        "Try saying things like:\n• 'I did bench press 60kg for 3 sets of 10'\n• 'I ate 200g chicken and 150g rice for lunch'\n• 'How do I do a proper deadlift?'\n• 'What should I progress on this week?'\n• 'Log 500ml water'",
+        "I'm here to help with your fitness journey! You can ask me to log workouts, track nutrition, check progress, get exercise guidance, or generate exercise videos.",
+        "Try saying things like:\n• 'I did bench press 60kg for 3 sets of 10'\n• 'I ate 200g chicken and 150g rice for lunch'\n• 'How do I do a proper deadlift?'\n• 'What should I progress on this week?'\n• 'Generate a video for squats'\n• 'Log 500ml water'",
         "I can help you log workouts, nutrition, water, sleep, steps, and weight — all using natural language. What would you like to do?",
       ];
       return {
@@ -1035,6 +1079,13 @@ export async function executeConfirmation(
           },
         });
         return { success: true, message: `✅ Logged weight as **${(data.weight as number).toFixed(1)}kg**!` };
+      }
+
+      case 'confirm_generate_video': {
+        const { exerciseName, animationId } = data as { exerciseName: string; animationId: string };
+        // Video generation is handled client-side via the Exercise3DViewer component
+        // This confirmation just acknowledges the request
+        return { success: true, message: `🎬 Ready to generate video for **${exerciseName}**! Open the Exercise Video Generator page to create and record your 3D animation.` };
       }
 
       default:

@@ -21,6 +21,7 @@ import {
   MessageSquare,
   Users,
   Calculator,
+  Video,
 } from 'lucide-react';
 import { useState, Suspense } from 'react';
 import { ProfileSelector } from '@/components/profile/ProfileSelector';
@@ -30,6 +31,7 @@ const navigation = [
   { name: 'Nutrition', href: '/nutrition', icon: Utensils },
   { name: 'Workouts', href: '/workouts', icon: Dumbbell },
   { name: 'Exercises', href: '/exercises', icon: Activity },
+  { name: 'Video Generator', href: '/exercises/video', icon: Video },
   { name: 'Cardio', href: '/cardio', icon: Heart },
   { name: 'Progress', href: '/progress', icon: TrendingUp },
   { name: 'Lifestyle', href: '/lifestyle', icon: Moon },
