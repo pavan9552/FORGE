@@ -335,6 +335,34 @@ function parseWeightReps(input: string): Array<{ weight: number; reps: number; r
     matchedWeights.add(weight);
   }
 
+  // Match: "100kg for 5, 5, 5" or "100kg 5, 5, 5" - weight followed by multiple reps
+  const weightForMultiRepsPattern = /(\d+(?:\.\d+)?)\s*(?:kg|kgs|kilos?|lbs?|pounds?)?\s*(?:for|x|×)?\s*(\d+(?:,\s*\d+)+)\s*reps?/gi;
+  while ((match = weightForMultiRepsPattern.exec(input)) !== null) {
+    const weight = parseFloat(match[1]);
+    const repsStr = match[2];
+    const reps = repsStr.split(',').map(r => parseInt(r.trim(), 10));
+    if (!matchedWeights.has(weight)) {
+      for (const rep of reps) {
+        sets.push({ weight, reps: rep });
+      }
+    }
+    matchedWeights.add(weight);
+  }
+
+  // Match: "100kg for 5, 5, 5" or "100kg 5, 5, 5" - weight followed by multiple reps (without "reps" keyword)
+  const weightForMultiRepsNoKeywordPattern = /(\d+(?:\.\d+)?)\s*(?:kg|kgs|kilos?|lbs?|pounds?)?\s*(?:for|x|×)?\s*(\d+(?:,\s*\d+)+)(?!\s*(?:at|@|x|×))/gi;
+  while ((match = weightForMultiRepsNoKeywordPattern.exec(input)) !== null) {
+    const weight = parseFloat(match[1]);
+    const repsStr = match[2];
+    const reps = repsStr.split(',').map(r => parseInt(r.trim(), 10));
+    if (!matchedWeights.has(weight)) {
+      for (const rep of reps) {
+        sets.push({ weight, reps: rep });
+      }
+    }
+    matchedWeights.add(weight);
+  }
+
   // Match: weight followed by reps (comma-separated: "60kg x 10, 9, 8")
   // Only match if there's a comma in the reps part
   const weightRepPattern = /(\d+(?:\.\d+)?)\s*(?:kg|kgs|kilos?|lbs?|pounds?)?\s*[x×]\s*(\d+(?:,\s*\d+)+)/gi;
@@ -360,30 +388,7 @@ function parseWeightReps(input: string): Array<{ weight: number; reps: number; r
     matchedWeights.add(weight);
   }
 
-  // Match: single set "60kg x 10" or "60kg x10" - simple case without comma or multiple space-separated
-  // Only match if this weight hasn't been matched by a multi-rep pattern
-  const weightRepSimplePattern = /(\d+(?:\.\d+)?)\s*(?:kg|kgs|kilos?|lbs?|pounds?)?\s*[x×]\s*(\d+)/gi;
-  while ((match = weightRepSimplePattern.exec(input)) !== null) {
-    const weight = parseFloat(match[1]);
-    if (!matchedWeights.has(weight)) {
-      const reps = parseInt(match[2], 10);
-      sets.push({ weight, reps });
-    }
-  }
-
-  // Match: "3 sets of 8" or "3x8" (no weight specified - bodyweight)
-  const setsOnlyPattern = /(\d+)\s*(?:sets?|x)\s*(?:of\s*)?(\d+)(?!\s*(?:at|@))/gi;
-  while ((match = setsOnlyPattern.exec(input)) !== null) {
-    const setCount = parseInt(match[1], 10);
-    const reps = parseInt(match[2], 10);
-    // Only add if this pattern hasn't been captured by weight patterns (check context)
-    // Use weight 0 to indicate bodyweight
-    for (let i = 0; i < setCount; i++) {
-      sets.push({ weight: 0, reps });
-    }
-  }
-
-  // Match: "3 sets of 10 at 60kg" or "3x10 at 60kg"
+  // Match: "3 sets of 10 at 60kg" or "3x10 at 60kg" - RUN FIRST to capture weight
   const setsPattern = /(\d+)\s*(?:sets?|x)\s*(?:of\s*)?(\d+)\s*(?:at|@)\s*(\d+(?:\.\d+)?)\s*(?:kg|kgs|kilos?|lbs?|pounds?)?/gi;
   while ((match = setsPattern.exec(input)) !== null) {
     const setCount = parseInt(match[1], 10);
@@ -392,6 +397,7 @@ function parseWeightReps(input: string): Array<{ weight: number; reps: number; r
     for (let i = 0; i < setCount; i++) {
       sets.push({ weight, reps });
     }
+    matchedWeights.add(weight);
   }
 
   // Match: "3 sets of 10, 9, 8 at 60kg" or "3x10, 9, 8 at 60kg" (with commas)
@@ -408,6 +414,7 @@ function parseWeightReps(input: string): Array<{ weight: number; reps: number; r
     for (let i = setCount; i < repsArray.length; i++) {
       sets.push({ weight, reps: repsArray[i] });
     }
+    matchedWeights.add(weight);
   }
 
   // Match: "3 sets of 10 9 8 at 60kg" or "3x10 9 8 at 60kg" (without commas, space-separated)
@@ -424,6 +431,18 @@ function parseWeightReps(input: string): Array<{ weight: number; reps: number; r
     for (let i = setCount; i < repsArray.length; i++) {
       sets.push({ weight, reps: repsArray[i] });
     }
+    matchedWeights.add(weight);
+  }
+
+  // Match: single set "60kg x 10" or "60kg x10" - simple case without comma or multiple space-separated
+  // Only match if this weight hasn't been matched by a multi-rep pattern
+  const weightRepSimplePattern = /(\d+(?:\.\d+)?)\s*(?:kg|kgs|kilos?|lbs?|pounds?)?\s*[x×]\s*(\d+)/gi;
+  while ((match = weightRepSimplePattern.exec(input)) !== null) {
+    const weight = parseFloat(match[1]);
+    if (!matchedWeights.has(weight)) {
+      const reps = parseInt(match[2], 10);
+      sets.push({ weight, reps });
+    }
   }
 
   // Match: "12, 11, 9 reps at 20kg" or "12, 11, 9 reps 20kg"
@@ -434,6 +453,19 @@ function parseWeightReps(input: string): Array<{ weight: number; reps: number; r
     const repsArray = repsStr.split(',').map(r => parseInt(r.trim(), 10));
     for (const rep of repsArray) {
       sets.push({ weight, reps: rep });
+    }
+    matchedWeights.add(weight);
+  }
+
+  // Match: "3 sets of 8" or "3x8" (no weight specified - bodyweight) - RUN LAST
+  const setsOnlyPattern = /(\d+)\s*(?:sets?|x)\s*(?:of\s*)?(\d+)(?!\s*(?:at|@))/gi;
+  while ((match = setsOnlyPattern.exec(input)) !== null) {
+    const setCount = parseInt(match[1], 10);
+    const reps = parseInt(match[2], 10);
+    // Only add if this pattern hasn't been captured by weight patterns (check context)
+    // Use weight 0 to indicate bodyweight
+    for (let i = 0; i < setCount; i++) {
+      sets.push({ weight: 0, reps });
     }
   }
 
@@ -592,8 +624,11 @@ function splitIntoExerciseSegments(input: string, exercises: Array<{ id: string;
   const segments: string[] = [];
 
   // First, try to split by exercise names with their data
-  // Pattern: exercise name followed by numbers/weights
-  const exerciseDataPattern = /([a-z\s]+(?:press|squat|deadlift|row|pull|push|curl|raise|extension|fly|dip|plank|lunge|thrust|crunch|twist|run|walk|cycle|row|swim|hiit))\s+(\d+(?:\.\d+)?\s*(?:kg|kgs|lbs|pounds?)?\s*[x×]\s*\d+(?:[,\s]+\d+)*)/gi;
+  // Pattern: exercise name followed by numbers/weights (supports "x", "×", "for")
+  const exerciseDataPattern = /([a-z\s]+(?:press|squat|deadlift|row|pull|push|curl|raise|extension|fly|dip|plank|lunge|thrust|crunch|twist|run|walk|cycle|row|swim|hiit))\s+(\d+(?:\.\d+)?\s*(?:kg|kgs|lbs|pounds?)?\s*(?:[x×]|for)\s*\d+(?:[,\s]+\d+)*)/gi;
+
+  // Also try to match patterns without "x" or "for" - just weight followed by reps
+  const exerciseDataPattern2 = /([a-z\s]+(?:press|squat|deadlift|row|pull|push|curl|raise|extension|fly|dip|plank|lunge|thrust|crunch|twist|run|walk|cycle|row|swim|hiit))\s+(\d+(?:\.\d+)?\s*(?:kg|kgs|lbs|pounds?)?\s+(?:for\s+)?\d+(?:[,\s]+\d+)*)/gi;
 
   let lastIndex = 0;
   let match;
