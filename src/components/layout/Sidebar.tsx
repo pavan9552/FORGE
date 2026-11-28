@@ -18,6 +18,7 @@ import {
   Moon,
   Zap,
   Search,
+  MessageSquare,
 } from 'lucide-react';
 import { useState } from 'react';
 
@@ -30,6 +31,7 @@ const navigation = [
   { name: 'Progress', href: '/progress', icon: TrendingUp },
   { name: 'Lifestyle', href: '/lifestyle', icon: Moon },
   { name: 'Coach', href: '/coach', icon: Brain },
+  { name: 'Chat', href: '/chat', icon: MessageSquare },
   { name: 'Scanner', href: '/scanner', icon: Search },
   { name: 'Settings', href: '/settings', icon: Settings },
 ];

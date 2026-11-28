@@ -291,6 +291,44 @@ Premium personal fitness and body transformation application. Local-first archit
 - [x] **Build Passing** - TypeScript strict mode, no errors, all dynamic routes properly configured (ƒ)
 - [x] **Performance Optimized** - Dynamic rendering via headers() pattern, Turbopack dev server, efficient database queries
 
+### Phase 15: FORGE Conversational Fitness Assistant ✅
+- [x] **Local Intelligence Engine** - `src/lib/services/chat.ts` (~1200 lines) with complete local NLP, zero external APIs
+- [x] **Exercise Database with 100+ Synonyms** - EXERCISE_SYNONYMS mapping natural language variations to canonical exercises (bench press, squat, deadlift, pull-ups, etc.)
+- [x] **Equipment Database** - EQUIPMENT_KEYWORDS mapping 20+ equipment types with variations
+- [x] **Movement Patterns & Muscle Groups** - MOVEMENT_PATTERNS (push/pull/hinge/squat/lunge/carry/rotation/core/cardio) + MUSCLE_GROUPS mappings for exercise identification
+- [x] **Intent Recognition** - detectIntent() routes messages to: log_workout, log_nutrition, log_water, log_steps, log_weight, log_sleep, exercise_info, progression_advice, recovery_advice, fitness_advice, general_chat
+- [x] **Structured Text Parsing** - parseWeightReps() handles: "60kg x 10", "3 sets of 10", "3x10", "3 sets of 10, 9, 8", "3 sets of 10 9 8", "12, 11, 9 reps at 20kg", RIR/RPE annotations
+- [x] **Natural Language Food Parsing** - parseQuantityFood() handles: "200g chicken breast", "2 bananas", "1 cup rice", "300ml milk" with stop word handling
+- [x] **Exercise Identification with Confidence Scoring** - identifyExercise() uses multi-factor scoring (name match, synonym, equipment, movement pattern, muscle group) with 0-1 confidence
+- [x] **Confirmation Workflow** - Parse → Present confirmation card → User confirms → Execute (never silently logs uncertain data)
+- [x] **Low Confidence Handling** - Shows exercise match with confidence %, asks for clarification if <0.6, never auto-logs
+- [x] **Chat API Route** - `/api/chat` POST (message, action, data, history) + GET (history) with user isolation
+- [x] **Chat Interface Component** - `src/components/chat/ChatInterface.tsx` with:
+  - MessageBubble (text, confirmation, exercise, nutrition, workout_summary, progress_insight types)
+  - ConfirmationCard (inline actions: Confirm/Edit/Cancel)
+  - TypingIndicator with animated dots
+  - SuggestedPrompts (context-aware quick actions)
+  - Edit/Delete message functionality (double-click to edit, hover delete)
+  - Timestamps on all messages
+  - Auto-scroll with scroll-to-bottom button
+  - Message grouping by date
+- [x] **Chat Page** - `/chat` route integrated into dashboard layout
+- [x] **Navigation Integration** - Chat added to desktop Sidebar and mobile BottomNav (MessageSquare icon)
+- [x] **Chat Memory** - Per-profile conversation history (in-memory for session, ready for DB persistence)
+- [x] **Clear History** - Ability to clear chat history
+- [x] **Verified Working (Tested via curl)**:
+  - Workout logging: "I did bench press 60kg x 10" → confirmation → logs to DB
+  - Multi-set parsing: "3 sets of 10, 9, 8 at 60kg bench press" → 3 sets with different reps
+  - Multi-set space-separated: "3 sets of 10 9 8 at 60kg bench press" → 3 sets
+  - Nutrition logging: "I ate 200g chicken breast" → confirmation → logs to DB
+  - Water logging: "Log 500ml water" → confirmation → logs to DB
+  - Steps logging: "I walked 8000 steps" → confirmation → logs to DB
+  - Weight logging: "My weight is 82.5kg" → confirmation → logs to DB
+  - Exercise info: "How do I do a proper deadlift?" / "How to do a deadlift?" → returns exercise details
+  - Progression advice: "What should I progress on this week?" → returns recommendations with confidence
+  - Recovery advice: "How is my recovery looking?" → returns status
+- [x] **Build Passing** - TypeScript strict mode, no errors
+
 ## Implemented Features
 
 ### Dashboard (Premium)
@@ -505,6 +543,44 @@ Premium personal fitness and body transformation application. Local-first archit
 - [x] **No External Dependencies** - Zero API keys, no cloud services, no mandatory env vars
 - [x] **Build Passing** - TypeScript strict mode, no errors, all dynamic routes properly configured (ƒ)
 - [x] **Performance Optimized** - Dynamic rendering via headers() pattern, Turbopack dev server, efficient database queries
+
+### Phase 15: FORGE Conversational Fitness Assistant ✅
+- [x] **Local Intelligence Engine** - `src/lib/services/chat.ts` (~1200 lines) with complete local NLP, zero external APIs
+- [x] **Exercise Database with 100+ Synonyms** - EXERCISE_SYNONYMS mapping natural language variations to canonical exercises (bench press, squat, deadlift, pull-ups, etc.)
+- [x] **Equipment Database** - EQUIPMENT_KEYWORDS mapping 20+ equipment types with variations
+- [x] **Movement Patterns & Muscle Groups** - MOVEMENT_PATTERNS (push/pull/hinge/squat/lunge/carry/rotation/core/cardio) + MUSCLE_GROUPS mappings for exercise identification
+- [x] **Intent Recognition** - detectIntent() routes messages to: log_workout, log_nutrition, log_water, log_steps, log_weight, log_sleep, exercise_info, progression_advice, recovery_advice, fitness_advice, general_chat
+- [x] **Structured Text Parsing** - parseWeightReps() handles: "60kg x 10", "3 sets of 10", "3x10", "3 sets of 10, 9, 8", "3 sets of 10 9 8", "12, 11, 9 reps at 20kg", RIR/RPE annotations
+- [x] **Natural Language Food Parsing** - parseQuantityFood() handles: "200g chicken breast", "2 bananas", "1 cup rice", "300ml milk" with stop word handling
+- [x] **Exercise Identification with Confidence Scoring** - identifyExercise() uses multi-factor scoring (name match, synonym, equipment, movement pattern, muscle group) with 0-1 confidence
+- [x] **Confirmation Workflow** - Parse → Present confirmation card → User confirms → Execute (never silently logs uncertain data)
+- [x] **Low Confidence Handling** - Shows exercise match with confidence %, asks for clarification if <0.6, never auto-logs
+- [x] **Chat API Route** - `/api/chat` POST (message, action, data, history) + GET (history) with user isolation
+- [x] **Chat Interface Component** - `src/components/chat/ChatInterface.tsx` with:
+  - MessageBubble (text, confirmation, exercise, nutrition, workout_summary, progress_insight types)
+  - ConfirmationCard (inline actions: Confirm/Edit/Cancel)
+  - TypingIndicator with animated dots
+  - SuggestedPrompts (context-aware quick actions)
+  - Edit/Delete message functionality (double-click to edit, hover delete)
+  - Timestamps on all messages
+  - Auto-scroll with scroll-to-bottom button
+  - Message grouping by date
+- [x] **Chat Page** - `/chat` route integrated into dashboard layout
+- [x] **Navigation Integration** - Chat added to desktop Sidebar and mobile BottomNav (MessageSquare icon)
+- [x] **Chat Memory** - Per-profile conversation history (in-memory for session, ready for DB persistence)
+- [x] **Clear History** - Ability to clear chat history
+- [x] **Verified Working (Tested via curl)**:
+  - Workout logging: "I did bench press 60kg x 10" → confirmation → logs to DB
+  - Multi-set parsing: "3 sets of 10, 9, 8 at 60kg bench press" → 3 sets with different reps
+  - Multi-set space-separated: "3 sets of 10 9 8 at 60kg bench press" → 3 sets
+  - Nutrition logging: "I ate 200g chicken breast" → confirmation → logs to DB
+  - Water logging: "Log 500ml water" → confirmation → logs to DB
+  - Steps logging: "I walked 8000 steps" → confirmation → logs to DB
+  - Weight logging: "My weight is 82.5kg" → confirmation → logs to DB
+  - Exercise info: "How do I do a proper deadlift?" / "How to do a deadlift?" → returns exercise details
+  - Progression advice: "What should I progress on this week?" → returns recommendations with confidence
+  - Recovery advice: "How is my recovery looking?" → returns status
+- [x] **Build Passing** - TypeScript strict mode, no errors
 
 ## Implemented Features Summary (All 35 Major Workflows)
 

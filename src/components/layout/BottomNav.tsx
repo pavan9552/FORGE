@@ -15,6 +15,7 @@ import {
   Brain,
   Moon,
   Search,
+  MessageSquare,
 } from 'lucide-react';
 
 const navigation = [
@@ -26,6 +27,7 @@ const navigation = [
   { name: 'Progress', href: '/progress', icon: TrendingUp },
   { name: 'Lifestyle', href: '/lifestyle', icon: Moon },
   { name: 'Coach', href: '/coach', icon: Brain },
+  { name: 'Chat', href: '/chat', icon: MessageSquare },
   { name: 'Scanner', href: '/scanner', icon: Search },
   { name: 'Settings', href: '/settings', icon: Settings },
 ];
@@ -38,8 +40,8 @@ export function BottomNav() {
       className="fixed bottom-0 left-0 right-0 z-50 md:hidden bg-bg-secondary border-t border-border-primary"
       aria-label="Bottom navigation"
     >
-      <div className="grid grid-cols-3 gap-1 px-2 py-2">
-        {navigation.slice(0, 3).map((item) => {
+      <div className="grid grid-cols-4 gap-1 px-2 py-2">
+        {navigation.slice(0, 4).map((item) => {
           const isActive = pathname === item.href || pathname.startsWith(item.href + '/');
           const Icon = item.icon;
 
@@ -61,8 +63,8 @@ export function BottomNav() {
           );
         })}
       </div>
-      <div className="grid grid-cols-3 gap-1 px-2 py-2">
-        {navigation.slice(3, 6).map((item) => {
+      <div className="grid grid-cols-4 gap-1 px-2 py-2">
+        {navigation.slice(4, 8).map((item) => {
           const isActive = pathname === item.href || pathname.startsWith(item.href + '/');
           const Icon = item.icon;
 
@@ -84,8 +86,8 @@ export function BottomNav() {
           );
         })}
       </div>
-      <div className="grid grid-cols-4 gap-1 px-2 pb-2">
-        {navigation.slice(6).map((item) => {
+      <div className="grid grid-cols-3 gap-1 px-2 pb-2">
+        {navigation.slice(8).map((item) => {
           const isActive = pathname === item.href || pathname.startsWith(item.href + '/');
           const Icon = item.icon;
 
