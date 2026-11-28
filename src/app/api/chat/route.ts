@@ -1,21 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withUser } from '@/lib/api-utils';
+import { prisma } from '@/lib/prisma';
+import { withProfile } from '@/lib/api-utils';
 import { generateResponse, getChatContext, executeConfirmation, type ChatMessage } from '@/lib/services/chat';
 import { headers } from 'next/headers';
 
 export async function POST(request: NextRequest) {
   headers();
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     try {
       const body = await request.json();
       const { message, action, data, history } = body;
 
-      // Get user context
-      const context = await getChatContext(userId);
+      // Get profile context
+      const context = await getChatContext(profileId);
 
       if (action && data) {
         // Execute confirmation action
-        const result = await executeConfirmation(action, data, userId);
+        const result = await executeConfirmation(action, data, profileId);
         return NextResponse.json({ success: result.success, message: result.message });
       }
 
@@ -35,11 +36,15 @@ export async function POST(request: NextRequest) {
 
 export async function GET(request: NextRequest) {
   headers();
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     try {
-      // Get chat history for user
-      // For now, return empty - could store in database later
-      return NextResponse.json({ messages: [] });
+      // Get chat history for profile
+      const messages = await prisma.chatMessage.findMany({
+        where: { profileId },
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+      });
+      return NextResponse.json({ messages });
     } catch (error) {
       console.error('Chat history error:', error);
       return NextResponse.json(

@@ -1,15 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withUser } from '@/lib/api-utils';
+import { withProfile } from '@/lib/api-utils';
 import { prisma } from '@/lib/prisma';
 
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     const { id } = await params;
     const entry = await prisma.dailyCheckIn.findUnique({ where: { id } });
-    if (!entry || entry.userId !== userId) {
+    if (!entry || entry.profileId !== profileId) {
       return NextResponse.json({ error: 'Check-in not found' }, { status: 404 });
     }
     return NextResponse.json(entry);
@@ -20,11 +20,11 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     const { id } = await params;
     const body = await request.json();
     const entry = await prisma.dailyCheckIn.findUnique({ where: { id } });
-    if (!entry || entry.userId !== userId) {
+    if (!entry || entry.profileId !== profileId) {
       return NextResponse.json({ error: 'Check-in not found' }, { status: 404 });
     }
     const updated = await prisma.dailyCheckIn.update({ where: { id }, data: body });
@@ -36,10 +36,10 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     const { id } = await params;
     const entry = await prisma.dailyCheckIn.findUnique({ where: { id } });
-    if (!entry || entry.userId !== userId) {
+    if (!entry || entry.profileId !== profileId) {
       return NextResponse.json({ error: 'Check-in not found' }, { status: 404 });
     }
     await prisma.dailyCheckIn.delete({ where: { id } });

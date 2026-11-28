@@ -1,17 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withUser } from '@/lib/api-utils';
+import { withProfile } from '@/lib/api-utils';
 import { settingsService } from '@/lib/services';
 import { prisma } from '@/lib/prisma';
 
 export async function GET(request: NextRequest) {
-  return withUser(request, async (userId) => {
-    const settings = await settingsService.get(userId);
+  return withProfile(request, async (profileId) => {
+    const settings = await settingsService.get(profileId);
     return NextResponse.json(settings);
   });
 }
 
 export async function PUT(request: NextRequest) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     try {
       const body = await request.json();
 
@@ -40,7 +40,7 @@ export async function PUT(request: NextRequest) {
         updateData.appearance = JSON.stringify(body.appearance);
       }
 
-      const settings = await settingsService.upsert(userId, updateData);
+      const settings = await settingsService.upsert(profileId, updateData);
       return NextResponse.json(settings);
     } catch (error) {
       console.error('Error updating settings:', error);

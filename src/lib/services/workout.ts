@@ -2,14 +2,14 @@ import { prisma } from '@/lib/prisma';
 import type { Prisma } from '@prisma/client';
 
 export const workoutService = {
-  async getAll(userId: string, options?: {
+  async getAll(profileId: string, options?: {
     take?: number;
     skip?: number;
     orderBy?: Prisma.WorkoutOrderByWithRelationInput;
     where?: Prisma.WorkoutWhereInput;
   }) {
     return prisma.workout.findMany({
-      where: { userId, ...options?.where },
+      where: { profileId, ...options?.where },
       take: options?.take,
       skip: options?.skip,
       orderBy: options?.orderBy ?? { date: 'desc' },
@@ -34,9 +34,9 @@ export const workoutService = {
     });
   },
 
-  async getRecent(userId: string, limit = 5) {
+  async getRecent(profileId: string, limit = 5) {
     return prisma.workout.findMany({
-      where: { userId },
+      where: { profileId },
       take: limit,
       orderBy: { date: 'desc' },
       include: {
@@ -48,9 +48,9 @@ export const workoutService = {
     });
   },
 
-  async create(userId: string, data: Prisma.WorkoutUncheckedCreateInput) {
+  async create(profileId: string, data: Prisma.WorkoutUncheckedCreateInput) {
     return prisma.workout.create({
-      data: { ...data, userId },
+      data: { ...data, profileId },
       include: {
         exercises: {
           include: { exercise: true },
@@ -77,20 +77,20 @@ export const workoutService = {
     return prisma.workout.delete({ where: { id } });
   },
 
-  async getStats(userId: string) {
+  async getStats(profileId: string) {
     const [total, completed, totalVolume, avgDuration, avgRPE] = await Promise.all([
-      prisma.workout.count({ where: { userId } }),
-      prisma.workout.count({ where: { userId, completed: true } }),
+      prisma.workout.count({ where: { profileId } }),
+      prisma.workout.count({ where: { profileId, completed: true } }),
       prisma.workout.aggregate({
-        where: { userId, completed: true },
+        where: { profileId, completed: true },
         _sum: { volume: true },
       }),
       prisma.workout.aggregate({
-        where: { userId, completed: true },
+        where: { profileId, completed: true },
         _avg: { duration: true },
       }),
       prisma.workout.aggregate({
-        where: { userId, completed: true },
+        where: { profileId, completed: true },
         _avg: { rpe: true },
       }),
     ]);
@@ -104,14 +104,14 @@ export const workoutService = {
     };
   },
 
-  async getThisWeek(userId: string) {
+  async getThisWeek(profileId: string) {
     const startOfWeek = new Date();
     startOfWeek.setDate(startOfWeek.getDate() - startOfWeek.getDay());
     startOfWeek.setHours(0, 0, 0, 0);
 
     return prisma.workout.findMany({
       where: {
-        userId,
+        profileId,
         date: { gte: startOfWeek },
       },
       orderBy: { date: 'asc' },

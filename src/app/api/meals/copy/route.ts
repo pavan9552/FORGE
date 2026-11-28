@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withUser } from '@/lib/api-utils';
+import { withProfile } from '@/lib/api-utils';
 import { nutritionService } from '@/lib/services';
 
 export async function POST(request: NextRequest) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     try {
       const body = await request.json();
       const { sourceDate, targetDate, mealIds } = body;
@@ -13,7 +13,7 @@ export async function POST(request: NextRequest) {
       }
 
       const meals = await nutritionService.copyMealFromDate(
-        userId,
+        profileId,
         new Date(sourceDate),
         new Date(targetDate),
         mealIds

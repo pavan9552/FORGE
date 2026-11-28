@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withUser } from '@/lib/api-utils';
+import { withProfile } from '@/lib/api-utils';
 import { nutritionService } from '@/lib/services';
 import { prisma } from '@/lib/prisma';
 
 export async function GET(request: NextRequest) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     const { searchParams } = new URL(request.url);
     const dateParam = searchParams.get('date');
     const startDate = dateParam ? new Date(dateParam) : new Date();
@@ -12,10 +12,10 @@ export async function GET(request: NextRequest) {
     startDate.setDate(startDate.getDate() - startDate.getDay());
     startDate.setHours(0, 0, 0, 0);
 
-    const weeklyTotalsMap = await nutritionService.getWeeklyTotals(userId);
+    const weeklyTotalsMap = await nutritionService.getWeeklyTotals(profileId);
 
     // Get settings for targets
-    const settings = await prisma.settings.findUnique({ where: { userId } });
+    const settings = await prisma.settings.findUnique({ where: { profileId } });
     const targets = {
       calories: settings?.targetCalories ?? 2500,
       protein: settings?.targetProtein ?? 180,
@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
     };
 
     // Get daily totals for the week
-    const dailyTotals = await nutritionService.getDailyTotals(userId, startDate, new Date(startDate.getTime() + 6 * 24 * 60 * 60 * 1000));
+    const dailyTotals = await nutritionService.getDailyTotals(profileId, startDate, new Date(startDate.getTime() + 6 * 24 * 60 * 60 * 1000));
 
     // Convert to array for last 7 days
     const days = [];

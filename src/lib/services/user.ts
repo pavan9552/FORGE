@@ -3,7 +3,7 @@ import type { Prisma } from '@prisma/client';
 
 export const userService = {
   async getById(id: string) {
-    return prisma.user.findUnique({
+    return prisma.profile.findUnique({
       where: { id },
       include: {
         settings: true,
@@ -20,26 +20,27 @@ export const userService = {
   },
 
   async getDefault() {
-    return prisma.user.findFirst({
+    return prisma.profile.findFirst({
+      where: { isActive: true },
       include: {
         settings: true,
       },
     });
   },
 
-  async create(data: Prisma.UserCreateInput) {
-    return prisma.user.create({ data });
+  async create(data: Prisma.ProfileCreateInput) {
+    return prisma.profile.create({ data });
   },
 
-  async update(id: string, data: Prisma.UserUpdateInput) {
-    return prisma.user.update({ where: { id }, data });
+  async update(id: string, data: Prisma.ProfileUpdateInput) {
+    return prisma.profile.update({ where: { id }, data });
   },
 
-  async upsertDefault(data: Prisma.UserCreateInput) {
-    return prisma.user.upsert({
-      where: { id: 'default-user' },
+  async upsertDefault(data: Prisma.ProfileCreateInput) {
+    return prisma.profile.upsert({
+      where: { id: 'default-profile' },
       update: data,
-      create: { id: 'default-user', ...data },
+      create: { id: 'default-profile', ...data },
     });
   },
 };

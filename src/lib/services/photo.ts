@@ -2,14 +2,14 @@ import { prisma } from '@/lib/prisma';
 import type { Prisma } from '@prisma/client';
 
 export const photoService = {
-  async getAll(userId: string, options?: {
+  async getAll(profileId: string, options?: {
     type?: string;
     startDate?: Date;
     endDate?: Date;
     take?: number;
     skip?: number;
   }) {
-    const where: Prisma.ProgressPhotoWhereInput = { userId };
+    const where: Prisma.ProgressPhotoWhereInput = { profileId };
     if (options?.type) where.type = options.type;
     if (options?.startDate || options?.endDate) {
       where.date = {
@@ -30,15 +30,15 @@ export const photoService = {
     return prisma.progressPhoto.findUnique({ where: { id } });
   },
 
-  async getLatestByType(userId: string, type: string) {
+  async getLatestByType(profileId: string, type: string) {
     return prisma.progressPhoto.findFirst({
-      where: { userId, type },
+      where: { profileId, type },
       orderBy: { date: 'desc' },
     });
   },
 
-  async create(userId: string, data: Prisma.ProgressPhotoUncheckedCreateInput) {
-    return prisma.progressPhoto.create({ data: { ...data, userId } });
+  async create(profileId: string, data: Prisma.ProgressPhotoUncheckedCreateInput) {
+    return prisma.progressPhoto.create({ data: { ...data, profileId } });
   },
 
   async update(id: string, data: Prisma.ProgressPhotoUpdateInput) {
@@ -49,26 +49,26 @@ export const photoService = {
     return prisma.progressPhoto.delete({ where: { id } });
   },
 
-  async getComparisonPair(userId: string, type: string, date1: Date, date2: Date) {
+  async getComparisonPair(profileId: string, type: string, date1: Date, date2: Date) {
     const [photo1, photo2] = await Promise.all([
       prisma.progressPhoto.findFirst({
-        where: { userId, type, date: { lte: date1 } },
+        where: { profileId, type, date: { lte: date1 } },
         orderBy: { date: 'desc' },
       }),
       prisma.progressPhoto.findFirst({
-        where: { userId, type, date: { lte: date2 } },
+        where: { profileId, type, date: { lte: date2 } },
         orderBy: { date: 'desc' },
       }),
     ]);
     return { photo1, photo2 };
   },
 
-  async getStats(userId: string) {
+  async getStats(profileId: string) {
     const [total, byType] = await Promise.all([
-      prisma.progressPhoto.count({ where: { userId } }),
+      prisma.progressPhoto.count({ where: { profileId } }),
       prisma.progressPhoto.groupBy({
         by: ['type'],
-        where: { userId },
+        where: { profileId },
         _count: { type: true },
       }),
     ]);
@@ -80,8 +80,8 @@ export const photoService = {
   },
 
   // Body Transformation Dashboard
-  async getTimeline(userId: string, startDate?: Date, endDate?: Date) {
-    const where: Prisma.ProgressPhotoWhereInput = { userId };
+  async getTimeline(profileId: string, startDate?: Date, endDate?: Date) {
+    const where: Prisma.ProgressPhotoWhereInput = { profileId };
     if (startDate || endDate) {
       where.date = {
         ...(startDate ? { gte: startDate } : {}),
@@ -118,14 +118,14 @@ export const photoService = {
       .map(([date, photos]) => ({ date, photos }));
   },
 
-  async getComparisonPhotos(userId: string, type: string, fromDate: Date, toDate: Date) {
+  async getComparisonPhotos(profileId: string, type: string, fromDate: Date, toDate: Date) {
     const [fromPhoto, toPhoto] = await Promise.all([
       prisma.progressPhoto.findFirst({
-        where: { userId, type, date: { lte: fromDate } },
+        where: { profileId, type, date: { lte: fromDate } },
         orderBy: { date: 'desc' },
       }),
       prisma.progressPhoto.findFirst({
-        where: { userId, type, date: { lte: toDate } },
+        where: { profileId, type, date: { lte: toDate } },
         orderBy: { date: 'desc' },
       }),
     ]);
@@ -133,9 +133,9 @@ export const photoService = {
     return { from: fromPhoto, to: toPhoto };
   },
 
-  async getAvailableTypes(userId: string) {
+  async getAvailableTypes(profileId: string) {
     const types = await prisma.progressPhoto.findMany({
-      where: { userId },
+      where: { profileId },
       distinct: ['type'],
       select: { type: true, label: true },
       orderBy: { type: 'asc' },

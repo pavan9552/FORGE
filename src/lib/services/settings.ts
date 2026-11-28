@@ -2,71 +2,71 @@ import { prisma } from '@/lib/prisma';
 import type { Prisma } from '@prisma/client';
 
 export const settingsService = {
-  async get(userId: string) {
-    return prisma.settings.findUnique({ where: { userId } });
+  async get(profileId: string) {
+    return prisma.settings.findUnique({ where: { profileId } });
   },
 
-  async upsert(userId: string, data: Prisma.SettingsUpdateInput) {
+  async upsert(profileId: string, data: Prisma.SettingsUpdateInput) {
     return prisma.settings.upsert({
-      where: { userId },
+      where: { profileId },
       update: data,
-      create: { userId, ...data } as Prisma.SettingsUncheckedCreateInput,
+      create: { profileId, ...data } as Prisma.SettingsUncheckedCreateInput,
     });
   },
 
-  async updateTheme(userId: string, theme: string) {
+  async updateTheme(profileId: string, theme: string) {
     return prisma.settings.upsert({
-      where: { userId },
+      where: { profileId },
       update: { theme },
-      create: { userId, theme },
+      create: { profileId, theme },
     });
   },
 
-  async updateUnits(userId: string, units: string) {
+  async updateUnits(profileId: string, units: string) {
     return prisma.settings.upsert({
-      where: { userId },
+      where: { profileId },
       update: { units },
-      create: { userId, units },
+      create: { profileId, units },
     });
   },
 
-  async updateNotifications(userId: string, notifications: boolean) {
+  async updateNotifications(profileId: string, notifications: boolean) {
     return prisma.settings.upsert({
-      where: { userId },
+      where: { profileId },
       update: { notifications },
-      create: { userId, notifications },
+      create: { profileId, notifications },
     });
   },
 
-  async updateProfile(userId: string, profile: any) {
+  async updateProfile(profileId: string, profile: any) {
     return prisma.settings.upsert({
-      where: { userId },
-      update: { profile: JSON.stringify(profile) },
-      create: { userId, profile: JSON.stringify(profile) },
+      where: { profileId },
+      update: { profileData: JSON.stringify(profile) },
+      create: { profileId, profileData: JSON.stringify(profile) },
     });
   },
 
-  async updateUnitsPrefs(userId: string, units: any) {
+  async updateUnitsPrefs(profileId: string, units: any) {
     return prisma.settings.upsert({
-      where: { userId },
+      where: { profileId },
       update: { unitsPrefs: JSON.stringify(units) },
-      create: { userId, unitsPrefs: JSON.stringify(units) },
+      create: { profileId, unitsPrefs: JSON.stringify(units) },
     });
   },
 
-  async updateNotificationPrefs(userId: string, notifications: any) {
+  async updateNotificationPrefs(profileId: string, notifications: any) {
     return prisma.settings.upsert({
-      where: { userId },
+      where: { profileId },
       update: { notificationPrefs: JSON.stringify(notifications) },
-      create: { userId, notificationPrefs: JSON.stringify(notifications) },
+      create: { profileId, notificationPrefs: JSON.stringify(notifications) },
     });
   },
 
-  async updateAppearance(userId: string, appearance: any) {
+  async updateAppearance(profileId: string, appearance: any) {
     return prisma.settings.upsert({
-      where: { userId },
+      where: { profileId },
       update: { appearance: JSON.stringify(appearance) },
-      create: { userId, appearance: JSON.stringify(appearance) },
+      create: { profileId, appearance: JSON.stringify(appearance) },
     });
   },
 };

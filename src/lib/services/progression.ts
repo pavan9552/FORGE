@@ -14,7 +14,7 @@ export interface ProgressionConfig {
 
 export interface ExerciseProgressionInput {
   exerciseId: string;
-  userId: string;
+  profileId: string;
   config?: Partial<ProgressionConfig>;
   lookbackSessions?: number;
 }
@@ -160,7 +160,7 @@ function getAvgLastSession(sessions: SessionPerformance[]): { avgReps: number; a
 }
 
 export async function analyzeProgression(input: ExerciseProgressionInput): Promise<ProgressionAnalysis> {
-  const { exerciseId, userId, config: userConfig, lookbackSessions = 10 } = input;
+  const { exerciseId, profileId, config: userConfig, lookbackSessions = 10 } = input;
   const config = { ...DEFAULT_CONFIG, ...userConfig };
 
   const exercise = await prisma.exercise.findUnique({
@@ -172,11 +172,11 @@ export async function analyzeProgression(input: ExerciseProgressionInput): Promi
   }
 
   const exerciseConfig = await prisma.exerciseConfig.findUnique({
-    where: { userId_exerciseId: { userId, exerciseId } },
+    where: { profileId_exerciseId: { profileId, exerciseId } },
   });
 
   const routineExercise = await prisma.workoutRoutineExercise.findFirst({
-    where: { exerciseId, routine: { userId } },
+    where: { exerciseId, routine: { profileId } },
     orderBy: { id: 'desc' },
   });
 
@@ -198,7 +198,7 @@ export async function analyzeProgression(input: ExerciseProgressionInput): Promi
 
   const sessions = await prisma.workoutSession.findMany({
     where: {
-      userId,
+      profileId,
       completed: true,
       exercises: {
         some: { exerciseId },
@@ -448,7 +448,7 @@ function roundWeight(weight: number): number {
 }
 
 export async function getAllExerciseProgressions(
-  userId: string,
+  profileId: string,
   options?: {
     exerciseIds?: string[];
     lookbackSessions?: number;
@@ -456,8 +456,8 @@ export async function getAllExerciseProgressions(
 ): Promise<ProgressionAnalysis[]> {
   const where: Prisma.ExerciseWhereInput = {
     OR: [
-      { userId: null },
-      { userId },
+      { profileId: null },
+      { profileId },
     ],
     ...(options?.exerciseIds ? { id: { in: options.exerciseIds } } : {}),
   };
@@ -470,7 +470,7 @@ export async function getAllExerciseProgressions(
   const analyses = await Promise.all(
     exercises.map(ex => analyzeProgression({
       exerciseId: ex.id,
-      userId,
+      profileId,
       lookbackSessions: options?.lookbackSessions ?? 10,
     }))
   );

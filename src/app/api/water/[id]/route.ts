@@ -1,16 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withUser } from '@/lib/api-utils';
+import { withProfile } from '@/lib/api-utils';
 import { prisma } from '@/lib/prisma';
 
 export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     const { id } = await params;
     const body = await request.json();
     const entry = await prisma.waterEntry.findUnique({ where: { id } });
-    if (!entry || entry.userId !== userId) {
+    if (!entry || entry.profileId !== profileId) {
       return NextResponse.json({ error: 'Water entry not found' }, { status: 404 });
     }
     const updated = await prisma.waterEntry.update({ where: { id }, data: body });
@@ -22,10 +22,10 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     const { id } = await params;
     const entry = await prisma.waterEntry.findUnique({ where: { id } });
-    if (!entry || entry.userId !== userId) {
+    if (!entry || entry.profileId !== profileId) {
       return NextResponse.json({ error: 'Water entry not found' }, { status: 404 });
     }
     await prisma.waterEntry.delete({ where: { id } });

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withUser } from '@/lib/api-utils';
+import { withProfile } from '@/lib/api-utils';
 import { photoService } from '@/lib/services';
 import { prisma } from '@/lib/prisma';
 import { writeFile, mkdir } from 'fs/promises';
@@ -15,7 +15,7 @@ async function ensureUploadDir() {
 }
 
 export async function GET(request: NextRequest) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     const { searchParams } = new URL(request.url);
     const type = searchParams.get('type') ?? undefined;
     const limit = searchParams.get('limit') ? parseInt(searchParams.get('limit')!) : undefined;
@@ -28,27 +28,27 @@ export async function GET(request: NextRequest) {
     const toDate = searchParams.get('toDate');
 
     if (timeline === 'true') {
-      const data = await photoService.getTimeline(userId, startDate ? new Date(startDate) : undefined, endDate ? new Date(endDate) : undefined);
+      const data = await photoService.getTimeline(profileId, startDate ? new Date(startDate) : undefined, endDate ? new Date(endDate) : undefined);
       return NextResponse.json(data);
     }
 
     if (comparison === 'true' && type && fromDate && toDate) {
-      const data = await photoService.getComparisonPhotos(userId, type, new Date(fromDate), new Date(toDate));
+      const data = await photoService.getComparisonPhotos(profileId, type, new Date(fromDate), new Date(toDate));
       return NextResponse.json(data);
     }
 
     if (types === 'true') {
-      const data = await photoService.getAvailableTypes(userId);
+      const data = await photoService.getAvailableTypes(profileId);
       return NextResponse.json(data);
     }
 
-    const photos = await photoService.getAll(userId, { type, take: limit, startDate: startDate ? new Date(startDate) : undefined, endDate: endDate ? new Date(endDate) : undefined });
+    const photos = await photoService.getAll(profileId, { type, take: limit, startDate: startDate ? new Date(startDate) : undefined, endDate: endDate ? new Date(endDate) : undefined });
     return NextResponse.json(photos);
   });
 }
 
 export async function POST(request: NextRequest) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     try {
       await ensureUploadDir();
 
@@ -83,7 +83,7 @@ export async function POST(request: NextRequest) {
         const url = `/uploads/photos/${filename}`;
 
         // Create database record
-        const photo = await photoService.create(userId, {
+        const photo = await photoService.create(profileId, {
           type,
           date: new Date(),
           label,
@@ -94,7 +94,7 @@ export async function POST(request: NextRequest) {
           path: `/uploads/photos/${filename}`,
           width: 0,
           height: 0,
-          userId,
+          profileId,
         } as any);
 
         createdPhotos.push(photo);

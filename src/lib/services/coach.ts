@@ -98,9 +98,9 @@ export interface UserProfile {
   targetFat: number | null;
 }
 
-async function getUserProfile(userId: string): Promise<UserProfile> {
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
+async function getUserProfile(profileId: string): Promise<UserProfile> {
+  const profile = await prisma.profile.findUnique({
+    where: { id: profileId },
     select: {
       id: true,
       weight: true,
@@ -108,12 +108,12 @@ async function getUserProfile(userId: string): Promise<UserProfile> {
       birthDate: true,
       gender: true,
       activityLevel: true,
-      goal: true,
+      fitnessGoal: true,
     },
   });
 
   const settings = await prisma.settings.findUnique({
-    where: { userId },
+    where: { profileId },
     select: {
       targetCalories: true,
       targetProtein: true,
@@ -123,8 +123,8 @@ async function getUserProfile(userId: string): Promise<UserProfile> {
   });
 
   let age: number | null = null;
-  if (user?.birthDate) {
-    const birth = new Date(user.birthDate);
+  if (profile?.birthDate) {
+    const birth = new Date(profile.birthDate);
     const today = new Date();
     age = today.getFullYear() - birth.getFullYear();
     const m = today.getMonth() - birth.getMonth();
@@ -132,13 +132,13 @@ async function getUserProfile(userId: string): Promise<UserProfile> {
   }
 
   return {
-    id: user?.id || userId,
-    weight: user?.weight ?? null,
-    height: user?.height ?? null,
+    id: profile?.id || profileId,
+    weight: profile?.weight ?? null,
+    height: profile?.height ?? null,
     age,
-    gender: user?.gender ?? null,
-    activityLevel: user?.activityLevel ?? null,
-    goal: user?.goal ?? null,
+    gender: profile?.gender ?? null,
+    activityLevel: profile?.activityLevel ?? null,
+    goal: profile?.fitnessGoal ?? null,
     targetCalories: settings?.targetCalories ?? null,
     targetProtein: settings?.targetProtein ?? null,
     targetCarbs: settings?.targetCarbs ?? null,
@@ -146,14 +146,14 @@ async function getUserProfile(userId: string): Promise<UserProfile> {
   };
 }
 
-async function getWorkoutData(userId: string, days: number) {
+async function getWorkoutData(profileId: string, days: number) {
   const startDate = new Date();
   startDate.setDate(startDate.getDate() - days);
   startDate.setHours(0, 0, 0, 0);
 
   const sessions = await prisma.workoutSession.findMany({
     where: {
-      userId,
+      profileId,
       completed: true,
       date: { gte: startDate },
     },
@@ -171,14 +171,14 @@ async function getWorkoutData(userId: string, days: number) {
   return sessions;
 }
 
-async function getNutritionData(userId: string, days: number) {
+async function getNutritionData(profileId: string, days: number) {
   const startDate = new Date();
   startDate.setDate(startDate.getDate() - days);
   startDate.setHours(0, 0, 0, 0);
 
   const meals = await prisma.meal.findMany({
     where: {
-      userId,
+      profileId,
       date: { gte: startDate },
     },
     include: {
@@ -194,70 +194,70 @@ async function getNutritionData(userId: string, days: number) {
   return meals;
 }
 
-async function getCardioData(userId: string, days: number) {
+async function getCardioData(profileId: string, days: number) {
   const startDate = new Date();
   startDate.setDate(startDate.getDate() - days);
   startDate.setHours(0, 0, 0, 0);
 
   return prisma.cardioSession.findMany({
     where: {
-      userId,
+      profileId,
       date: { gte: startDate },
     },
     orderBy: { date: 'desc' },
   });
 }
 
-async function getStepsData(userId: string, days: number) {
+async function getStepsData(profileId: string, days: number) {
   const startDate = new Date();
   startDate.setDate(startDate.getDate() - days);
   startDate.setHours(0, 0, 0, 0);
 
   return prisma.stepsEntry.findMany({
     where: {
-      userId,
+      profileId,
       date: { gte: startDate },
     },
     orderBy: { date: 'desc' },
   });
 }
 
-async function getSleepData(userId: string, days: number) {
+async function getSleepData(profileId: string, days: number) {
   const startDate = new Date();
   startDate.setDate(startDate.getDate() - days);
   startDate.setHours(0, 0, 0, 0);
 
   return prisma.sleepEntry.findMany({
     where: {
-      userId,
+      profileId,
       date: { gte: startDate },
     },
     orderBy: { date: 'desc' },
   });
 }
 
-async function getWaterData(userId: string, days: number) {
+async function getWaterData(profileId: string, days: number) {
   const startDate = new Date();
   startDate.setDate(startDate.getDate() - days);
   startDate.setHours(0, 0, 0, 0);
 
   return prisma.waterEntry.findMany({
     where: {
-      userId,
+      profileId,
       date: { gte: startDate },
     },
     orderBy: { date: 'desc' },
   });
 }
 
-async function getHabitsData(userId: string, days: number) {
+async function getHabitsData(profileId: string, days: number) {
   const startDate = new Date();
   startDate.setDate(startDate.getDate() - days);
   startDate.setHours(0, 0, 0, 0);
 
   const habits = await prisma.habit.findMany({
     where: {
-      userId,
+      profileId,
       isActive: true,
     },
     include: {
@@ -272,14 +272,14 @@ async function getHabitsData(userId: string, days: number) {
   return habits;
 }
 
-async function getWeightData(userId: string, days: number) {
+async function getWeightData(profileId: string, days: number) {
   const startDate = new Date();
   startDate.setDate(startDate.getDate() - days);
   startDate.setHours(0, 0, 0, 0);
 
   return prisma.measurement.findMany({
     where: {
-      userId,
+      profileId,
       date: { gte: startDate },
       weight: { not: null },
     },
@@ -288,28 +288,28 @@ async function getWeightData(userId: string, days: number) {
   });
 }
 
-async function getCheckInData(userId: string, days: number) {
+async function getCheckInData(profileId: string, days: number) {
   const startDate = new Date();
   startDate.setDate(startDate.getDate() - days);
   startDate.setHours(0, 0, 0, 0);
 
   return prisma.dailyCheckIn.findMany({
     where: {
-      userId,
+      profileId,
       date: { gte: startDate },
     },
     orderBy: { date: 'desc' },
   });
 }
 
-async function getSocialMealsData(userId: string, days: number) {
+async function getSocialMealsData(profileId: string, days: number) {
   const startDate = new Date();
   startDate.setDate(startDate.getDate() - days);
   startDate.setHours(0, 0, 0, 0);
 
   return prisma.socialMeal.findMany({
     where: {
-      userId,
+      profileId,
       date: { gte: startDate },
     },
     orderBy: { date: 'desc' },
@@ -948,7 +948,7 @@ function calculateVolumeTrend(workouts: any[]): number {
   return (recentVol - olderVol) / olderVol;
 }
 
-export async function generateCoachInsights(userId: string, options?: {
+export async function generateCoachInsights(profileId: string, options?: {
   days?: number;
   includeProgressions?: boolean;
 }): Promise<{
@@ -973,22 +973,22 @@ export async function generateCoachInsights(userId: string, options?: {
     checkIns,
     socialMeals,
   ] = await Promise.all([
-    getUserProfile(userId),
-    getWorkoutData(userId, days),
-    getNutritionData(userId, days),
-    getCardioData(userId, days),
-    getStepsData(userId, days),
-    getSleepData(userId, days),
-    getWaterData(userId, days),
-    getHabitsData(userId, days),
-    getWeightData(userId, days),
-    getCheckInData(userId, days),
-    getSocialMealsData(userId, days),
+    getUserProfile(profileId),
+    getWorkoutData(profileId, days),
+    getNutritionData(profileId, days),
+    getCardioData(profileId, days),
+    getStepsData(profileId, days),
+    getSleepData(profileId, days),
+    getWaterData(profileId, days),
+    getHabitsData(profileId, days),
+    getWeightData(profileId, days),
+    getCheckInData(profileId, days),
+    getSocialMealsData(profileId, days),
   ]);
 
   let progressions: any[] = [];
   if (includeProgressions) {
-    progressions = await getAllExerciseProgressions(userId, { lookbackSessions: 10 });
+    progressions = await getAllExerciseProgressions(profileId, { lookbackSessions: 10 });
   }
 
   const summary = calculateWeeklySummary(
@@ -1022,7 +1022,7 @@ export async function generateCoachInsights(userId: string, options?: {
   };
 }
 
-export async function getWeeklySummary(userId: string): Promise<WeeklySummary> {
+export async function getWeeklySummary(profileId: string): Promise<WeeklySummary> {
   const days = 7;
   const [
     workouts,
@@ -1037,17 +1037,17 @@ export async function getWeeklySummary(userId: string): Promise<WeeklySummary> {
     socialMeals,
     profile,
   ] = await Promise.all([
-    getWorkoutData(userId, days),
-    getNutritionData(userId, days),
-    getCardioData(userId, days),
-    getStepsData(userId, days),
-    getSleepData(userId, days),
-    getWaterData(userId, days),
-    getHabitsData(userId, days),
-    getWeightData(userId, days),
-    getCheckInData(userId, days),
-    getSocialMealsData(userId, days),
-    getUserProfile(userId),
+    getWorkoutData(profileId, days),
+    getNutritionData(profileId, days),
+    getCardioData(profileId, days),
+    getStepsData(profileId, days),
+    getSleepData(profileId, days),
+    getWaterData(profileId, days),
+    getHabitsData(profileId, days),
+    getWeightData(profileId, days),
+    getCheckInData(profileId, days),
+    getSocialMealsData(profileId, days),
+    getUserProfile(profileId),
   ]);
 
   return calculateWeeklySummary(

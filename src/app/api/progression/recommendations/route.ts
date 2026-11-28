@@ -1,12 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withUser } from '@/lib/api-utils';
+import { withProfile } from '@/lib/api-utils';
 import { analyzeProgression, getAllExerciseProgressions } from '@/lib/services/progression';
-import { headers } from 'next/headers';
 
 export async function GET(request: NextRequest) {
-  // Force dynamic by reading headers
-  headers();
-  return withUser(request, async (userId) => {
+  // Force dynamic by accessing request.url
+  request.url;
+  return withProfile(request, async (profileId) => {
     try {
       const { searchParams } = new URL(request.url);
       const exerciseId = searchParams.get('exerciseId');
@@ -16,7 +15,7 @@ export async function GET(request: NextRequest) {
       if (exerciseId) {
         const analysis = await analyzeProgression({
           exerciseId,
-          userId,
+          profileId,
           lookbackSessions,
         });
         return NextResponse.json(analysis);
@@ -24,7 +23,7 @@ export async function GET(request: NextRequest) {
 
       if (all) {
         const exerciseIds = searchParams.get('exerciseIds')?.split(',').filter(Boolean);
-        const analyses = await getAllExerciseProgressions(userId, {
+        const analyses = await getAllExerciseProgressions(profileId, {
           exerciseIds: exerciseIds || undefined,
           lookbackSessions,
         });

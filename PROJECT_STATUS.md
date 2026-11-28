@@ -329,6 +329,52 @@ Premium personal fitness and body transformation application. Local-first archit
   - Recovery advice: "How is my recovery looking?" → returns status
 - [x] **Build Passing** - TypeScript strict mode, no errors
 
+### Phase 16: Multi-Profile Personal Fitness System ✅
+- [x] **Extended Prisma Schema** - Added `Profile` model with complete profile fields (name, avatar, age, height, weight, fitnessGoal, fitnessLevel, activityLevel, nutrition targets, workout prefs)
+- [x] **Full Data Isolation** - All 22+ personal data models migrated from `userId` to `profileId` foreign keys (Workout, Meal, ExerciseConfig, Measurement, CardioSession, StepsEntry, WaterEntry, SleepEntry, Habit, HabitCompletion, CreatineEntry, DailyCheckIn, SocialMeal, PersonalRecord, ProgressPhoto, Food, FoodCategory, FoodFavorite, Recipe, Settings)
+- [x] **User-Profile Relations** - User model with `profiles` (one-to-many) and `activeProfile` (one-to-one) relations with proper `@relation` names to resolve ambiguity
+- [x] **Database Migration** - Applied via `prisma db push --force-reset` with complete schema migration
+- [x] **Default Profile Creation** - Seeds default "Main" profile with full settings on first run
+- [x] **Profile API Routes** - Complete RESTful endpoints:
+  - `GET /api/profiles` - List all profiles with data counts (workouts, meals, measurements, workoutSessions)
+  - `POST /api/profiles` - Create new profile (enforces 10-profile limit)
+  - `GET /api/profiles/[id]` - Get single profile with settings
+  - `PUT /api/profiles/[id]` - Update profile (full field support)
+  - `DELETE /api/profiles/[id]` - Delete profile (prevents deleting active profile)
+  - `POST /api/profiles/[id]/switch` - Switch active profile with transaction (deactivate all → activate target → update user)
+- [x] **Profile Switching Transaction** - Atomic transaction ensures only one active profile per user, updates both Profile and User models
+- [x] **Profile Selector Component** - `src/components/profile/ProfileSelector.tsx` with:
+  - Dropdown with current profile display (avatar, name, goal, workout count)
+  - Profile list with switch buttons, active badge
+  - Create profile modal with full form (name, avatar, biometrics, fitness goal/level, activity level, nutrition targets)
+  - Edit profile modal
+  - Delete with confirmation
+  - "Manage Profiles" link to settings page
+  - 10-profile limit enforcement in UI
+- [x] **Profile Management Page** - `/settings/profiles` with:
+  - Grid layout showing all profiles with stats cards (workouts, meals, measurements)
+  - Active profile highlighted with emerald border/glow
+  - Inline switch/edit/delete actions
+  - Create profile card with profile count indicator (X/10)
+  - Full create/edit modals with all profile fields
+  - Warning banner at 10 profiles
+- [x] **Sidebar Integration** - ProfileSelector integrated into desktop Sidebar (collapses to icon when sidebar collapsed)
+- [x] **API Utilities Updated** - `src/lib/api-utils.ts`:
+  - `withUser` → `withProfile` middleware
+  - `getDefaultUser` → `getActiveProfile` 
+  - `DEFAULT_USER_ID` → `DEFAULT_PROFILE_ID`
+  - `getDefaultProfile()` creates default user + profile on first run
+- [x] **All Services Updated** - 10+ service files migrated to `profileId` pattern:
+  - `chat.ts` - ChatContext uses profileId, executeConfirmation takes profileId
+  - `coach.ts` - All data fetching functions take profileId
+  - `nutrition.ts` - getFoods, createFood use profileId
+  - `settings.ts` - updateProfile uses profileData field
+  - `user.ts` - Rewritten to use Profile model
+- [x] **All API Routes Updated** - 25+ API routes use `withProfile` middleware for automatic profile isolation
+- [x] **10-Profile Limit** - Enforced at API level (POST /api/profiles returns 400) and UI level (disabled create buttons)
+- [x] **Data Isolation Verified** - Tested: Cutting profile shows 0 workouts while Main profile shows 4 workouts
+- [x] **Build Passing** - TypeScript strict mode, no errors
+
 ## Implemented Features
 
 ### Dashboard (Premium)
@@ -421,6 +467,9 @@ Premium personal fitness and body transformation application. Local-first archit
 - **Settings Page** - 7 sections (Profile, Units, Training, Nutrition, Notifications, Appearance, Data)
 - **Data Export/Import** - CSV/JSON download buttons, file upload with validation, confirmation dialogs
 - **Backup/Restore** - Selective category backup, safe restore with merge/clear options
+- **PlateCalculator** - Visual plate loading calculator with kg/lbs, custom plates, per-side visualization
+- **OneRMEstimator** - 7 formula 1RM estimation, training zones, RPE targets, formula comparison
+- **PWA Components** - OfflineIndicator, InstallPrompt, manifest.json, service worker
 
 ## Verified Working (Tested via curl)
 - ✅ `/api/workouts` - 4 workouts with exercises
@@ -471,6 +520,7 @@ Premium personal fitness and body transformation application. Local-first archit
 - ✅ `/api/export?type=full` - Complete JSON dump of all 22 models
 - ✅ All 12 dashboard pages render (200 OK)
 - ✅ Workout pages: /workouts, /workouts/routines, /workouts/session/new, /workouts/session/[id], /workouts/routine/new
+- ✅ Calculator page: /tools/calculators (Plate Calculator & 1RM Estimator)
 - ✅ Data persists after server restart
 
 ## Pending Features (Phase 6+)
@@ -517,12 +567,12 @@ Premium personal fitness and body transformation application. Local-first archit
 - [x] Notification preferences
 
 ### Advanced
-- [ ] PWA support (service worker, manifest)
-- [ ] Offline-first with service worker
+- [x] PWA support (service worker, manifest)
+- [x] Offline-first with service worker
 - [ ] Data visualization charts (more Recharts)
 - [ ] Workout/rest day calendar
-- [ ] Plate calculator
-- [ ] 1RM estimator
+- [x] Plate calculator
+- [x] 1RM estimator
 
 ## Known Issues
 - None currently - all 14 pages render successfully, all APIs functional
@@ -580,6 +630,52 @@ Premium personal fitness and body transformation application. Local-first archit
   - Exercise info: "How do I do a proper deadlift?" / "How to do a deadlift?" → returns exercise details
   - Progression advice: "What should I progress on this week?" → returns recommendations with confidence
   - Recovery advice: "How is my recovery looking?" → returns status
+- [x] **Build Passing** - TypeScript strict mode, no errors
+
+### Phase 16: Multi-Profile Personal Fitness System ✅
+- [x] **Extended Prisma Schema** - Added `Profile` model with complete profile fields (name, avatar, age, height, weight, fitnessGoal, fitnessLevel, activityLevel, nutrition targets, workout prefs)
+- [x] **Full Data Isolation** - All 22+ personal data models migrated from `userId` to `profileId` foreign keys (Workout, Meal, ExerciseConfig, Measurement, CardioSession, StepsEntry, WaterEntry, SleepEntry, Habit, HabitCompletion, CreatineEntry, DailyCheckIn, SocialMeal, PersonalRecord, ProgressPhoto, Food, FoodCategory, FoodFavorite, Recipe, Settings)
+- [x] **User-Profile Relations** - User model with `profiles` (one-to-many) and `activeProfile` (one-to-one) relations with proper `@relation` names to resolve ambiguity
+- [x] **Database Migration** - Applied via `prisma db push --force-reset` with complete schema migration
+- [x] **Default Profile Creation** - Seeds default "Main" profile with full settings on first run
+- [x] **Profile API Routes** - Complete RESTful endpoints:
+  - `GET /api/profiles` - List all profiles with data counts (workouts, meals, measurements, workoutSessions)
+  - `POST /api/profiles` - Create new profile (enforces 10-profile limit)
+  - `GET /api/profiles/[id]` - Get single profile with settings
+  - `PUT /api/profiles/[id]` - Update profile (full field support)
+  - `DELETE /api/profiles/[id]` - Delete profile (prevents deleting active profile)
+  - `POST /api/profiles/[id]/switch` - Switch active profile with transaction (deactivate all → activate target → update user)
+- [x] **Profile Switching Transaction** - Atomic transaction ensures only one active profile per user, updates both Profile and User models
+- [x] **Profile Selector Component** - `src/components/profile/ProfileSelector.tsx` with:
+  - Dropdown with current profile display (avatar, name, goal, workout count)
+  - Profile list with switch buttons, active badge
+  - Create profile modal with full form (name, avatar, biometrics, fitness goal/level, activity level, nutrition targets)
+  - Edit profile modal
+  - Delete with confirmation
+  - "Manage Profiles" link to settings page
+  - 10-profile limit enforcement in UI
+- [x] **Profile Management Page** - `/settings/profiles` with:
+  - Grid layout showing all profiles with stats cards (workouts, meals, measurements)
+  - Active profile highlighted with emerald border/glow
+  - Inline switch/edit/delete actions
+  - Create profile card with profile count indicator (X/10)
+  - Full create/edit modals with all profile fields
+  - Warning banner at 10 profiles
+- [x] **Sidebar Integration** - ProfileSelector integrated into desktop Sidebar (collapses to icon when sidebar collapsed)
+- [x] **API Utilities Updated** - `src/lib/api-utils.ts`:
+  - `withUser` → `withProfile` middleware
+  - `getDefaultUser` → `getActiveProfile` 
+  - `DEFAULT_USER_ID` → `DEFAULT_PROFILE_ID`
+  - `getDefaultProfile()` creates default user + profile on first run
+- [x] **All Services Updated** - 10+ service files migrated to `profileId` pattern:
+  - `chat.ts` - ChatContext uses profileId, executeConfirmation takes profileId
+  - `coach.ts` - All data fetching functions take profileId
+  - `nutrition.ts` - getFoods, createFood use profileId
+  - `settings.ts` - updateProfile uses profileData field
+  - `user.ts` - Rewritten to use Profile model
+- [x] **All API Routes Updated** - 25+ API routes use `withProfile` middleware for automatic profile isolation
+- [x] **10-Profile Limit** - Enforced at API level (POST /api/profiles returns 400) and UI level (disabled create buttons)
+- [x] **Data Isolation Verified** - Tested: Cutting profile shows 0 workouts while Main profile shows 4 workouts
 - [x] **Build Passing** - TypeScript strict mode, no errors
 
 ## Implemented Features Summary (All 35 Major Workflows)
@@ -845,6 +941,14 @@ Premium personal fitness and body transformation application. Local-first archit
 
 ## Architecture Summary
 
+### PWA Implementation ✅
+- **Service Worker** - Workbox-powered service worker with runtime caching (next-pwa)
+- **Manifest** - Complete web app manifest with shortcuts (Dashboard, New Workout, Log Meal, Chat)
+- **Icons** - 9 icon sizes (72x72 through 512x512) with maskable purpose
+- **Offline Support** - OfflineIndicator component detects online/offline status with sync notification
+- **Install Prompt** - InstallPrompt component handles beforeinstallprompt with dismiss logic (1 week cooldown)
+- **Caching Strategies** - CacheFirst for fonts, images; NetworkFirst for API routes
+
 ### Stack
 - **Framework**: Next.js 15 App Router (React 19, TypeScript strict)
 - **Styling**: Tailwind CSS v4 with custom design tokens
@@ -874,6 +978,7 @@ Premium personal fitness and body transformation application. Local-first archit
 - ✅ All 12 dashboard pages render (200 OK)
 - ✅ All 5 workout pages render (200 OK)
 - ✅ All exercise pages render (200 OK)
+- ✅ Calculator page: /tools/calculators (200 OK)
 - ✅ All 23 API endpoints tested via curl
 - ✅ Export/Backup/Restore workflows verified
 - ✅ Data persistence across server restarts
@@ -891,9 +996,9 @@ Premium personal fitness and body transformation application. Local-first archit
 - All 35 major workflows verified end-to-end
 
 ## Next Steps (Post-Phase 14)
-1. Add PWA support (service worker, manifest, offline)
+1. ~~Add PWA support (service worker, manifest, offline)~~ ✅
 2. Write tests (unit, integration, E2E)
-3. Plate calculator & 1RM estimator
+3. ~~Plate calculator & 1RM estimator~~ ✅
 4. 3D body visualization (React Three Fiber)
 5. More Recharts visualizations
 6. Workout/rest day calendar

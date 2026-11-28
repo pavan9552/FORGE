@@ -1,8 +1,6 @@
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '@/lib/prisma';
 import { analyzeProgression, getAllExerciseProgressions } from './progression';
 import { generateCoachInsights, getWeeklySummary } from './coach';
-
-const prisma = new PrismaClient();
 
 export interface ChatMessage {
   id: string;
@@ -45,7 +43,7 @@ export interface ParsedNutrition {
 }
 
 export interface ChatContext {
-  userId: string;
+  profileId: string;
   profile: {
     name?: string | null;
     targetCalories?: number | null;
@@ -790,7 +788,7 @@ export async function generateResponse(
 
     case 'progression_advice': {
       try {
-        const progressions = await getAllExerciseProgressions(context.userId, { lookbackSessions: 10 });
+        const progressions = await getAllExerciseProgressions(context.profileId, { lookbackSessions: 10 });
         const actionable = progressions.filter(p => p.recommendation.action !== 'maintain' && p.recommendation.confidence > 0.6);
 
         if (actionable.length > 0) {
@@ -824,7 +822,7 @@ export async function generateResponse(
     }
 
     case 'recovery_advice': {
-      const insights = await generateCoachInsights(context.userId, { days: 7, includeProgressions: false });
+      const insights = await generateCoachInsights(context.profileId, { days: 7, includeProgressions: false });
       const recoveryInsights = insights.insights.filter(i => i.type === 'recovery' || i.type === 'sleep');
 
       if (recoveryInsights.length > 0) {
@@ -841,7 +839,7 @@ export async function generateResponse(
     }
 
     case 'fitness_advice': {
-      const summary = await getWeeklySummary(context.userId);
+      const summary = await getWeeklySummary(context.profileId);
       return {
         message: `**Your Weekly Summary**\n\n• Workouts: ${summary.workouts.completed}/${summary.workouts.total} (${summary.workouts.totalVolume.toLocaleString()}kg volume)\n• Avg Calories: ${summary.nutrition.avgCalories.toFixed(0)} (target: ${context.profile.targetCalories || 2500})\n• Avg Protein: ${summary.nutrition.avgProtein.toFixed(0)}g (target: ${context.profile.targetProtein || 180})\n• Avg Steps: ${summary.steps.avgSteps.toLocaleString()}\n• Avg Sleep: ${summary.sleep.avgDuration}h (quality: ${summary.sleep.avgQuality}/10)\n• Water: ${summary.water.avgLiters.toFixed(1)}L avg\n• Habits: ${summary.habits.completionRate.toFixed(0)}% completion\n\nWhat would you like to focus on?`,
         type: 'workout_summary',
@@ -866,7 +864,7 @@ export async function generateResponse(
 export async function executeConfirmation(
   action: string,
   data: Record<string, unknown>,
-  userId: string
+  profileId: string
 ): Promise<{ success: boolean; message: string }> {
   try {
     switch (action) {
@@ -874,14 +872,14 @@ export async function executeConfirmation(
         const parsed = data.parsedWorkout as ParsedWorkout;
         // Create or get active workout session
         let session = await prisma.workoutSession.findFirst({
-          where: { userId, status: 'active' },
+          where: { profileId, status: 'active' },
           orderBy: { startTime: 'desc' },
         });
 
         if (!session) {
           session = await prisma.workoutSession.create({
             data: {
-              userId,
+              profileId,
               name: `Workout ${new Date().toLocaleDateString()}`,
               status: 'active',
               startTime: new Date(),
@@ -943,7 +941,7 @@ export async function executeConfirmation(
         const endOfDay = new Date(startOfDay.getTime() + 24 * 60 * 60 * 1000);
         let meal = await prisma.meal.findFirst({
           where: {
-            userId,
+            profileId,
             date: { gte: startOfDay, lt: endOfDay },
             type: parsed.mealType,
           },
@@ -952,7 +950,7 @@ export async function executeConfirmation(
         if (!meal) {
           meal = await prisma.meal.create({
             data: {
-              userId,
+              profileId,
               type: parsed.mealType,
               date: parsedDate,
               name: `${parsed.mealType.replace('_', ' ').replace(/\b\w/g, c => c.toUpperCase())} - ${new Date().toLocaleDateString()}`,
@@ -1006,7 +1004,7 @@ export async function executeConfirmation(
       case 'confirm_water': {
         await prisma.waterEntry.create({
           data: {
-            userId,
+            profileId,
             date: new Date(),
             amount: data.amount as number,
             goal: 3.5,
@@ -1018,7 +1016,7 @@ export async function executeConfirmation(
       case 'confirm_steps': {
         await prisma.stepsEntry.create({
           data: {
-            userId,
+            profileId,
             date: new Date(),
             steps: data.steps as number,
             goal: 10000,
@@ -1030,7 +1028,7 @@ export async function executeConfirmation(
       case 'confirm_weight': {
         await prisma.measurement.create({
           data: {
-            userId,
+            profileId,
             date: new Date(),
             weight: data.weight as number,
             bodyFat: null,
@@ -1048,46 +1046,46 @@ export async function executeConfirmation(
   }
 }
 
-export async function getChatContext(userId: string): Promise<ChatContext> {
-  const [user, settings, exercises, foods, recentWorkouts, recentNutrition, recentMeasurements] = await Promise.all([
-    prisma.user.findUnique({ where: { id: userId } }),
-    prisma.settings.findUnique({ where: { userId } }),
-    prisma.exercise.findMany({ where: { userId } }),
-    prisma.food.findMany({ where: { OR: [{ userId }, { isVerified: true }] } }),
+export async function getChatContext(profileId: string): Promise<ChatContext> {
+  const [profile, settings, exercises, foods, recentWorkouts, recentNutrition, recentMeasurements] = await Promise.all([
+    prisma.profile.findUnique({ where: { id: profileId } }),
+    prisma.settings.findUnique({ where: { profileId } }),
+    prisma.exercise.findMany({ where: { OR: [{ profileId: null }, { profileId }] } }),
+    prisma.food.findMany({ where: { OR: [{ profileId }, { isVerified: true }] } }),
     prisma.workoutSession.findMany({
-      where: { userId, status: 'completed' },
+      where: { profileId, status: 'completed' },
       include: { exercises: { include: { sets: true, exercise: true } } },
       orderBy: { date: 'desc' },
       take: 10,
     }),
     prisma.meal.findMany({
-      where: { userId },
+      where: { profileId },
       include: { foods: true },
       orderBy: { date: 'desc' },
       take: 14,
     }),
     prisma.measurement.findMany({
-      where: { userId },
+      where: { profileId },
       orderBy: { date: 'desc' },
       take: 30,
     }),
   ]);
 
   return {
-    userId,
+    profileId,
     profile: {
-      name: user?.name ?? null,
+      name: profile?.name ?? null,
       targetCalories: settings?.targetCalories ?? null,
       targetProtein: settings?.targetProtein ?? null,
       targetCarbs: settings?.targetCarbs ?? null,
       targetFat: settings?.targetFat ?? null,
       targetFiber: settings?.targetFiber ?? null,
-      weight: user?.weight ?? null,
-      height: user?.height ?? null,
-      age: user?.birthDate ? Math.floor((Date.now() - user.birthDate.getTime()) / (365.25 * 24 * 60 * 60 * 1000)) : null,
-      gender: user?.gender ?? null,
-      activityLevel: user?.activityLevel ?? null,
-      goal: user?.goal ?? null,
+      weight: profile?.weight ?? null,
+      height: profile?.height ?? null,
+      age: profile?.birthDate ? Math.floor((Date.now() - profile.birthDate.getTime()) / (365.25 * 24 * 60 * 60 * 1000)) : null,
+      gender: profile?.gender ?? null,
+      activityLevel: profile?.activityLevel ?? null,
+      goal: profile?.fitnessGoal ?? null,
     },
     recentWorkouts: recentWorkouts.map(w => ({
       id: w.id,

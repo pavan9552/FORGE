@@ -60,14 +60,14 @@ function estimatePace(speedKmh?: number, durationSec?: number, distanceKm?: numb
 }
 
 export const cardioService = {
-  async getAll(userId: string, options?: {
+  async getAll(profileId: string, options?: {
     type?: string;
     startDate?: Date;
     endDate?: Date;
     take?: number;
     skip?: number;
   }) {
-    const where: Prisma.CardioSessionWhereInput = { userId };
+    const where: Prisma.CardioSessionWhereInput = { profileId };
     if (options?.type) where.type = options.type;
     if (options?.startDate || options?.endDate) {
       where.date = {
@@ -88,7 +88,7 @@ export const cardioService = {
     return prisma.cardioSession.findUnique({ where: { id } });
   },
 
-  async create(userId: string, data: Prisma.CardioSessionUncheckedCreateInput & { userWeight?: number }) {
+  async create(profileId: string, data: Prisma.CardioSessionUncheckedCreateInput & { userWeight?: number }) {
     const { userWeight, ...sessionData } = data;
     const durationMin = (sessionData.duration ?? 0) / 60;
     const estimatedCalories = userWeight && sessionData.type
@@ -111,7 +111,7 @@ export const cardioService = {
     return prisma.cardioSession.create({
       data: {
         ...sessionData,
-        userId,
+        profileId,
         estimatedCalories: estimatedCalories ?? null,
         pace: pace ?? null,
       },
@@ -151,8 +151,8 @@ export const cardioService = {
     return prisma.cardioSession.delete({ where: { id } });
   },
 
-  async getStats(userId: string, startDate?: Date, endDate?: Date) {
-    const where: Prisma.CardioSessionWhereInput = { userId, completed: true };
+  async getStats(profileId: string, startDate?: Date, endDate?: Date) {
+    const where: Prisma.CardioSessionWhereInput = { profileId, completed: true };
     if (startDate || endDate) {
       where.date = {
         ...(startDate ? { gte: startDate } : {}),
@@ -180,24 +180,24 @@ export const cardioService = {
     };
   },
 
-  async getWeeklyStats(userId: string) {
+  async getWeeklyStats(profileId: string) {
     const startOfWeek = new Date();
     startOfWeek.setDate(startOfWeek.getDate() - startOfWeek.getDay());
     startOfWeek.setHours(0, 0, 0, 0);
 
-    return this.getStats(userId, startOfWeek);
+    return this.getStats(profileId, startOfWeek);
   },
 
-  async getMonthlyStats(userId: string) {
+  async getMonthlyStats(profileId: string) {
     const startOfMonth = new Date();
     startOfMonth.setDate(1);
     startOfMonth.setHours(0, 0, 0, 0);
 
-    return this.getStats(userId, startOfMonth);
+    return this.getStats(profileId, startOfMonth);
   },
 
-  async getTypeBreakdown(userId: string, startDate?: Date, endDate?: Date) {
-    const where: Prisma.CardioSessionWhereInput = { userId, completed: true };
+  async getTypeBreakdown(profileId: string, startDate?: Date, endDate?: Date) {
+    const where: Prisma.CardioSessionWhereInput = { profileId, completed: true };
     if (startDate || endDate) {
       where.date = {
         ...(startDate ? { gte: startDate } : {}),

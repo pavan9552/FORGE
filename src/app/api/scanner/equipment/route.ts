@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withUser } from '@/lib/api-utils';
+import { withProfile } from '@/lib/api-utils';
 import { scannerService } from '@/lib/services/scanner';
 
 export async function POST(request: NextRequest) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     try {
       const formData = await request.formData();
       const file = formData.get('image') as File;

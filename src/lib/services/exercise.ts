@@ -2,14 +2,14 @@ import { prisma } from '@/lib/prisma';
 import type { Prisma } from '@prisma/client';
 
 export const exerciseService = {
-  async getAll(userId?: string, options?: {
+  async getAll(profileId?: string, options?: {
     category?: string;
     search?: string;
     take?: number;
     skip?: number;
   }) {
     const where: Prisma.ExerciseWhereInput = {
-      ...(userId ? { OR: [{ userId }, { userId: null }] } : { userId: null }),
+      ...(profileId ? { OR: [{ profileId }, { profileId: null }] } : { profileId: null }),
       ...(options?.category ? { category: options.category } : {}),
       ...(options?.search ? {
         name: { contains: options.search },
@@ -22,7 +22,7 @@ export const exerciseService = {
       skip: options?.skip,
       orderBy: [{ isCustom: 'asc' }, { category: 'asc' }, { name: 'asc' }],
       include: {
-        exerciseConfigs: userId ? { where: { userId } } : false,
+        exerciseConfigs: profileId ? { where: { profileId } } : false,
       },
     });
   },
@@ -57,30 +57,30 @@ export const exerciseService = {
     return prisma.exercise.delete({ where: { id } });
   },
 
-  async getConfig(userId: string, exerciseId: string) {
+  async getConfig(profileId: string, exerciseId: string) {
     return prisma.exerciseConfig.findUnique({
-      where: { userId_exerciseId: { userId, exerciseId } },
+      where: { profileId_exerciseId: { profileId, exerciseId } },
     });
   },
 
-  async upsertConfig(userId: string, exerciseId: string, data: Prisma.ExerciseConfigUncheckedCreateInput) {
-    const { userId: _, exerciseId: __, ...rest } = data;
+  async upsertConfig(profileId: string, exerciseId: string, data: Prisma.ExerciseConfigUncheckedCreateInput) {
+    const { profileId: _, exerciseId: __, ...rest } = data;
     return prisma.exerciseConfig.upsert({
-      where: { userId_exerciseId: { userId, exerciseId } },
+      where: { profileId_exerciseId: { profileId, exerciseId } },
       update: rest,
-      create: { userId, exerciseId, ...rest },
+      create: { profileId, exerciseId, ...rest },
     });
   },
 
-  async getAllConfigs(userId: string) {
+  async getAllConfigs(profileId: string) {
     return prisma.exerciseConfig.findMany({
-      where: { userId },
+      where: { profileId },
       include: { exercise: true },
       orderBy: { sortOrder: 'asc' },
     });
   },
 
-  async search(userId: string, query: string, options?: {
+  async search(profileId: string, query: string, options?: {
     category?: string;
     equipment?: string;
     limit?: number;
@@ -88,8 +88,8 @@ export const exerciseService = {
     return prisma.exercise.findMany({
       where: {
         OR: [
-          { userId: null }, // Built-in exercises
-          { userId }, // User's custom exercises
+          { profileId: null }, // Built-in exercises
+          { profileId }, // User's custom exercises
         ],
         AND: [
           query ? { name: { contains: query } } : {},
@@ -103,37 +103,37 @@ export const exerciseService = {
         { name: 'asc' },
       ],
       include: {
-        exerciseConfigs: { where: { userId } },
+        exerciseConfigs: { where: { profileId } },
       },
     });
   },
 
-  async getByCategory(userId: string, category: string) {
+  async getByCategory(profileId: string, category: string) {
     return prisma.exercise.findMany({
       where: {
         category,
-        OR: [{ userId: null }, { userId }],
+        OR: [{ profileId: null }, { profileId }],
       },
       orderBy: { name: 'asc' },
       include: {
-        exerciseConfigs: { where: { userId } },
+        exerciseConfigs: { where: { profileId } },
       },
     });
   },
 
-  async getFavorites(userId: string) {
+  async getFavorites(profileId: string) {
     return prisma.exerciseConfig.findMany({
-      where: { userId, isFavorite: true },
+      where: { profileId, isFavorite: true },
       include: { exercise: true },
       orderBy: { sortOrder: 'asc' },
     });
   },
 
-  async toggleFavorite(userId: string, exerciseId: string, isFavorite: boolean) {
+  async toggleFavorite(profileId: string, exerciseId: string, isFavorite: boolean) {
     return prisma.exerciseConfig.upsert({
-      where: { userId_exerciseId: { userId, exerciseId } },
+      where: { profileId_exerciseId: { profileId, exerciseId } },
       update: { isFavorite },
-      create: { userId, exerciseId, isFavorite },
+      create: { profileId, exerciseId, isFavorite },
     });
   },
 };

@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withUser } from '@/lib/api-utils';
+import { withProfile } from '@/lib/api-utils';
 import { lifestyleService } from '@/lib/services';
 import { prisma } from '@/lib/prisma';
 
 export async function GET(request: NextRequest) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     const { searchParams } = new URL(request.url);
     const date = searchParams.get('date');
     const limit = searchParams.get('limit') ? parseInt(searchParams.get('limit')!) : undefined;
@@ -12,11 +12,11 @@ export async function GET(request: NextRequest) {
     const endDate = searchParams.get('endDate');
 
     if (date) {
-      const entry = await lifestyleService.getTodaySleep(userId, new Date(date));
+      const entry = await lifestyleService.getTodaySleep(profileId, new Date(date));
       return NextResponse.json(entry);
     }
 
-    const entries = await lifestyleService.getSleep(userId, {
+    const entries = await lifestyleService.getSleep(profileId, {
       take: limit,
       startDate: startDate ? new Date(startDate) : undefined,
       endDate: endDate ? new Date(endDate) : undefined,
@@ -26,10 +26,10 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     try {
       const body = await request.json();
-      const entry = await lifestyleService.upsertSleep(userId, body);
+      const entry = await lifestyleService.upsertSleep(profileId, body);
       return NextResponse.json(entry, { status: 201 });
     } catch (error) {
       console.error('Error creating sleep entry:', error);

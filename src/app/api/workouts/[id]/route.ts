@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withUser } from '@/lib/api-utils';
+import { withProfile } from '@/lib/api-utils';
 import { workoutService } from '@/lib/services';
 import { prisma } from '@/lib/prisma';
 
@@ -7,10 +7,10 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     const { id } = await params;
     const workout = await workoutService.getById(id);
-    if (!workout || workout.userId !== userId) {
+    if (!workout || workout.profileId !== profileId) {
       return NextResponse.json({ error: 'Workout not found' }, { status: 404 });
     }
     return NextResponse.json(workout);
@@ -21,13 +21,13 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     const { id } = await params;
     const body = await request.json();
     const { exercises, ...workoutData } = body;
 
     const workout = await prisma.workout.findUnique({ where: { id } });
-    if (!workout || workout.userId !== userId) {
+    if (!workout || workout.profileId !== profileId) {
       return NextResponse.json({ error: 'Workout not found' }, { status: 404 });
     }
 
@@ -65,10 +65,10 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     const { id } = await params;
     const workout = await prisma.workout.findUnique({ where: { id } });
-    if (!workout || workout.userId !== userId) {
+    if (!workout || workout.profileId !== profileId) {
       return NextResponse.json({ error: 'Workout not found' }, { status: 404 });
     }
 

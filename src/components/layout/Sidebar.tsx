@@ -19,8 +19,11 @@ import {
   Zap,
   Search,
   MessageSquare,
+  Users,
+  Calculator,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useState, Suspense } from 'react';
+import { ProfileSelector } from '@/components/profile/ProfileSelector';
 
 const navigation = [
   { name: 'Dashboard', href: '/dashboard', icon: Home },
@@ -33,8 +36,29 @@ const navigation = [
   { name: 'Coach', href: '/coach', icon: Brain },
   { name: 'Chat', href: '/chat', icon: MessageSquare },
   { name: 'Scanner', href: '/scanner', icon: Search },
+  { name: 'Calculators', href: '/tools/calculators', icon: Calculator },
   { name: 'Settings', href: '/settings', icon: Settings },
 ];
+
+function ProfileSelectorWrapper() {
+  return (
+    <Suspense fallback={
+      <div className="p-4 border-t border-border-primary">
+        <div className="flex items-center gap-3 px-3 py-2 bg-slate-800/50 rounded-lg border border-slate-700 animate-pulse">
+          <div className="w-8 h-8 rounded-full bg-slate-700"></div>
+          <div className="flex-1">
+            <div className="h-4 w-24 bg-slate-700 rounded"></div>
+            <div className="h-3 w-16 bg-slate-700 rounded mt-1"></div>
+          </div>
+        </div>
+      </div>
+    }>
+      <ProfileSelector onProfileSwitch={(profileId) => {
+        window.location.reload();
+      }} />
+    </Suspense>
+  );
+}
 
 export function Sidebar() {
   const pathname = usePathname();
@@ -92,15 +116,16 @@ export function Sidebar() {
       </nav>
 
       <div className="p-4 border-t border-border-primary">
-        <div className={cn('rounded-xl p-4 text-center', isCollapsed ? 'px-0' : '')}>
-          {!isCollapsed && (
-            <p className="text-xs text-text-muted uppercase tracking-wider mb-2">Version 1.0.0</p>
-          )}
-          <div className="flex items-center justify-center gap-2 text-text-muted">
-            <span className="w-2 h-2 rounded-full bg-accent-green animate-pulse-soft" />
-            {!isCollapsed && <span className="text-xs font-medium text-text-primary">Local</span>}
+        {!isCollapsed && (
+          <ProfileSelectorWrapper />
+        )}
+        {isCollapsed && (
+          <div className="flex items-center justify-center">
+            <button className="p-2 rounded-lg text-text-secondary hover:text-text-primary hover:bg-bg-tertiary transition-colors" title="Profiles">
+              <Users className="w-5 h-5" />
+            </button>
           </div>
-        </div>
+        )}
       </div>
     </aside>
   );

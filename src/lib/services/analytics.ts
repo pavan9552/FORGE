@@ -201,7 +201,7 @@ function calculateTrend(
 export const analyticsService = {
   getDateRange,
 
-  async generateWeeklyReport(userId: string, range: TimeRange = '7d', customStart?: Date, customEnd?: Date): Promise<WeeklyReport> {
+  async generateWeeklyReport(profileId: string, range: TimeRange = '7d', customStart?: Date, customEnd?: Date): Promise<WeeklyReport> {
     const period = getDateRange(range, customStart, customEnd);
     const previousPeriod = getDateRange(range, subDays(period.start, differenceInDays(period.end, period.start) + 1), subDays(period.start, 1));
 
@@ -222,24 +222,24 @@ export const analyticsService = {
       measurements,
       records,
     ] = await Promise.all([
-      prisma.workout.findMany({ where: { userId, date: { gte: period.start, lte: period.end }, completed: true }, include: { exercises: { include: { exercise: true } } } }),
-      prisma.workout.findMany({ where: { userId, date: { gte: previousPeriod.start, lte: previousPeriod.end }, completed: true }, include: { exercises: { include: { exercise: true } } } }),
-      prisma.meal.findMany({ where: { userId, date: { gte: period.start, lte: period.end } }, include: { foods: { include: { food: true } } } }),
-      prisma.meal.findMany({ where: { userId, date: { gte: previousPeriod.start, lte: previousPeriod.end } }, include: { foods: { include: { food: true } } } }),
-      prisma.cardioSession.findMany({ where: { userId, date: { gte: period.start, lte: period.end } } }),
-      prisma.cardioSession.findMany({ where: { userId, date: { gte: previousPeriod.start, lte: previousPeriod.end } } }),
-      prisma.stepsEntry.findMany({ where: { userId, date: { gte: period.start, lte: period.end } }, orderBy: { date: 'asc' } }),
-      prisma.stepsEntry.findMany({ where: { userId, date: { gte: previousPeriod.start, lte: previousPeriod.end } }, orderBy: { date: 'asc' } }),
-      prisma.sleepEntry.findMany({ where: { userId, date: { gte: period.start, lte: period.end } }, orderBy: { date: 'asc' } }),
-      prisma.sleepEntry.findMany({ where: { userId, date: { gte: previousPeriod.start, lte: previousPeriod.end } }, orderBy: { date: 'asc' } }),
-      prisma.waterEntry.findMany({ where: { userId, date: { gte: period.start, lte: period.end } }, orderBy: { date: 'asc' } }),
-      prisma.waterEntry.findMany({ where: { userId, date: { gte: previousPeriod.start, lte: previousPeriod.end } }, orderBy: { date: 'asc' } }),
-      prisma.habit.findMany({ where: { userId }, include: { completions: true } }),
-      prisma.measurement.findMany({ where: { userId, date: { gte: period.start, lte: period.end }, weight: { not: null } }, orderBy: { date: 'asc' } }),
-      prisma.personalRecord.findMany({ where: { userId, date: { gte: period.start, lte: period.end } }, include: { exercise: true } }),
+      prisma.workout.findMany({ where: { profileId, date: { gte: period.start, lte: period.end }, completed: true }, include: { exercises: { include: { exercise: true } } } }),
+      prisma.workout.findMany({ where: { profileId, date: { gte: previousPeriod.start, lte: previousPeriod.end }, completed: true }, include: { exercises: { include: { exercise: true } } } }),
+      prisma.meal.findMany({ where: { profileId, date: { gte: period.start, lte: period.end } }, include: { foods: { include: { food: true } } } }),
+      prisma.meal.findMany({ where: { profileId, date: { gte: previousPeriod.start, lte: previousPeriod.end } }, include: { foods: { include: { food: true } } } }),
+      prisma.cardioSession.findMany({ where: { profileId, date: { gte: period.start, lte: period.end } } }),
+      prisma.cardioSession.findMany({ where: { profileId, date: { gte: previousPeriod.start, lte: previousPeriod.end } } }),
+      prisma.stepsEntry.findMany({ where: { profileId, date: { gte: period.start, lte: period.end } }, orderBy: { date: 'asc' } }),
+      prisma.stepsEntry.findMany({ where: { profileId, date: { gte: previousPeriod.start, lte: previousPeriod.end } }, orderBy: { date: 'asc' } }),
+      prisma.sleepEntry.findMany({ where: { profileId, date: { gte: period.start, lte: period.end } }, orderBy: { date: 'asc' } }),
+      prisma.sleepEntry.findMany({ where: { profileId, date: { gte: previousPeriod.start, lte: previousPeriod.end } }, orderBy: { date: 'asc' } }),
+      prisma.waterEntry.findMany({ where: { profileId, date: { gte: period.start, lte: period.end } }, orderBy: { date: 'asc' } }),
+      prisma.waterEntry.findMany({ where: { profileId, date: { gte: previousPeriod.start, lte: previousPeriod.end } }, orderBy: { date: 'asc' } }),
+      prisma.habit.findMany({ where: { profileId }, include: { completions: true } }),
+      prisma.measurement.findMany({ where: { profileId, date: { gte: period.start, lte: period.end }, weight: { not: null } }, orderBy: { date: 'asc' } }),
+      prisma.personalRecord.findMany({ where: { profileId, date: { gte: period.start, lte: period.end } }, include: { exercise: true } }),
     ]);
 
-    const profile = await prisma.settings.findUnique({ where: { userId } });
+    const profile = await prisma.settings.findUnique({ where: { profileId } });
     const targetCalories = profile?.targetCalories || 2500;
     const targetProtein = profile?.targetProtein || 180;
 
@@ -347,7 +347,7 @@ export const analyticsService = {
 
     // Weight
     const weightData = measurements.map(m => m.weight!);
-    const prevMeasurements = await prisma.measurement.findMany({ where: { userId, date: { gte: previousPeriod.start, lte: previousPeriod.end }, weight: { not: null } } });
+    const prevMeasurements = await prisma.measurement.findMany({ where: { profileId, date: { gte: previousPeriod.start, lte: previousPeriod.end }, weight: { not: null } } });
     const prevWeightData = prevMeasurements.map(m => m.weight!);
     const weightTrend = weightData.length >= 2 && prevWeightData.length >= 2 ? calculateTrend(weightData, prevWeightData, 'Weight', 'kg', 'week over week') : null;
 
@@ -513,7 +513,7 @@ export const analyticsService = {
     };
   },
 
-  async generateMonthlyReport(userId: string, range: TimeRange = '30d', customStart?: Date, customEnd?: Date): Promise<MonthlyReport> {
+  async generateMonthlyReport(profileId: string, range: TimeRange = '30d', customStart?: Date, customEnd?: Date): Promise<MonthlyReport> {
     const period = getDateRange(range, customStart, customEnd);
     const previousPeriod = getDateRange(range, subDays(period.start, differenceInDays(period.end, period.start) + 1), subDays(period.start, 1));
 
@@ -529,16 +529,16 @@ export const analyticsService = {
       habits,
       photos,
     ] = await Promise.all([
-      prisma.measurement.findMany({ where: { userId, date: { gte: period.start, lte: period.end } }, orderBy: { date: 'asc' } }),
-      prisma.measurement.findMany({ where: { userId, date: { gte: previousPeriod.start, lte: previousPeriod.end } }, orderBy: { date: 'asc' } }),
-      prisma.workout.findMany({ where: { userId, date: { gte: period.start, lte: period.end }, completed: true }, include: { exercises: { include: { exercise: true } } } }),
-      prisma.workout.findMany({ where: { userId, date: { gte: previousPeriod.start, lte: previousPeriod.end }, completed: true }, include: { exercises: { include: { exercise: true } } } }),
-      prisma.meal.findMany({ where: { userId, date: { gte: period.start, lte: period.end } }, include: { foods: { include: { food: true } } } }),
-      prisma.meal.findMany({ where: { userId, date: { gte: previousPeriod.start, lte: previousPeriod.end } }, include: { foods: { include: { food: true } } } }),
-      prisma.cardioSession.findMany({ where: { userId, date: { gte: period.start, lte: period.end } } }),
-      prisma.cardioSession.findMany({ where: { userId, date: { gte: previousPeriod.start, lte: previousPeriod.end } } }),
-      prisma.habit.findMany({ where: { userId }, include: { completions: true } }),
-      prisma.progressPhoto.findMany({ where: { userId, date: { gte: period.start, lte: period.end } }, orderBy: { date: 'asc' } }),
+      prisma.measurement.findMany({ where: { profileId, date: { gte: period.start, lte: period.end } }, orderBy: { date: 'asc' } }),
+      prisma.measurement.findMany({ where: { profileId, date: { gte: previousPeriod.start, lte: previousPeriod.end } }, orderBy: { date: 'asc' } }),
+      prisma.workout.findMany({ where: { profileId, date: { gte: period.start, lte: period.end }, completed: true }, include: { exercises: { include: { exercise: true } } } }),
+      prisma.workout.findMany({ where: { profileId, date: { gte: previousPeriod.start, lte: previousPeriod.end }, completed: true }, include: { exercises: { include: { exercise: true } } } }),
+      prisma.meal.findMany({ where: { profileId, date: { gte: period.start, lte: period.end } }, include: { foods: { include: { food: true } } } }),
+      prisma.meal.findMany({ where: { profileId, date: { gte: previousPeriod.start, lte: previousPeriod.end } }, include: { foods: { include: { food: true } } } }),
+      prisma.cardioSession.findMany({ where: { profileId, date: { gte: period.start, lte: period.end } } }),
+      prisma.cardioSession.findMany({ where: { profileId, date: { gte: previousPeriod.start, lte: previousPeriod.end } } }),
+      prisma.habit.findMany({ where: { profileId }, include: { completions: true } }),
+      prisma.progressPhoto.findMany({ where: { profileId, date: { gte: period.start, lte: period.end } }, orderBy: { date: 'asc' } }),
     ]);
 
     // Weight trend
@@ -609,7 +609,7 @@ export const analyticsService = {
       nutritionByDay.set(dayKey, existing);
     }
 
-    const profile = await prisma.settings.findUnique({ where: { userId } });
+    const profile = await prisma.settings.findUnique({ where: { profileId } });
     const targetCalories = profile?.targetCalories || 2500;
     const targetProtein = profile?.targetProtein || 180;
 
@@ -744,13 +744,13 @@ export const analyticsService = {
     };
   },
 
-  async getChartData(userId: string, metric: string, range: TimeRange = '30d', customStart?: Date, customEnd?: Date): Promise<ChartSeries[]> {
+  async getChartData(profileId: string, metric: string, range: TimeRange = '30d', customStart?: Date, customEnd?: Date): Promise<ChartSeries[]> {
     const period = getDateRange(range, customStart, customEnd);
 
     switch (metric) {
       case 'weight': {
         const measurements = await prisma.measurement.findMany({
-          where: { userId, date: { gte: period.start, lte: period.end }, weight: { not: null } },
+          where: { profileId, date: { gte: period.start, lte: period.end }, weight: { not: null } },
           orderBy: { date: 'asc' },
           select: { date: true, weight: true },
         });
@@ -762,7 +762,7 @@ export const analyticsService = {
       }
       case 'bodyFat': {
         const measurements = await prisma.measurement.findMany({
-          where: { userId, date: { gte: period.start, lte: period.end }, bodyFat: { not: null } },
+          where: { profileId, date: { gte: period.start, lte: period.end }, bodyFat: { not: null } },
           orderBy: { date: 'asc' },
           select: { date: true, bodyFat: true },
         });
@@ -774,7 +774,7 @@ export const analyticsService = {
       }
       case 'workouts': {
         const workouts = await prisma.workout.findMany({
-          where: { userId, date: { gte: period.start, lte: period.end }, completed: true },
+          where: { profileId, date: { gte: period.start, lte: period.end }, completed: true },
           orderBy: { date: 'asc' },
           select: { date: true, volume: true },
         });
@@ -791,7 +791,7 @@ export const analyticsService = {
       }
       case 'volume': {
         const workouts = await prisma.workout.findMany({
-          where: { userId, date: { gte: period.start, lte: period.end }, completed: true },
+          where: { profileId, date: { gte: period.start, lte: period.end }, completed: true },
           orderBy: { date: 'asc' },
           include: { exercises: { include: { exercise: true } } },
         });
@@ -809,7 +809,7 @@ export const analyticsService = {
       }
       case 'calories': {
         const meals = await prisma.meal.findMany({
-          where: { userId, date: { gte: period.start, lte: period.end } },
+          where: { profileId, date: { gte: period.start, lte: period.end } },
           include: { foods: { include: { food: true } } },
         });
         const byDay = new Map<string, number>();
@@ -831,7 +831,7 @@ export const analyticsService = {
       }
       case 'protein': {
         const meals = await prisma.meal.findMany({
-          where: { userId, date: { gte: period.start, lte: period.end } },
+          where: { profileId, date: { gte: period.start, lte: period.end } },
           include: { foods: { include: { food: true } } },
         });
         const byDay = new Map<string, number>();
@@ -853,7 +853,7 @@ export const analyticsService = {
       }
       case 'steps': {
         const steps = await prisma.stepsEntry.findMany({
-          where: { userId, date: { gte: period.start, lte: period.end } },
+          where: { profileId, date: { gte: period.start, lte: period.end } },
           orderBy: { date: 'asc' },
         });
         return [{
@@ -864,7 +864,7 @@ export const analyticsService = {
       }
       case 'sleep': {
         const sleep = await prisma.sleepEntry.findMany({
-          where: { userId, date: { gte: period.start, lte: period.end } },
+          where: { profileId, date: { gte: period.start, lte: period.end } },
           orderBy: { date: 'asc' },
         });
         return [
@@ -882,7 +882,7 @@ export const analyticsService = {
       }
       case 'water': {
         const water = await prisma.waterEntry.findMany({
-          where: { userId, date: { gte: period.start, lte: period.end } },
+          where: { profileId, date: { gte: period.start, lte: period.end } },
           orderBy: { date: 'asc' },
         });
         return [{

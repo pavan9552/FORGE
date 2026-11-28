@@ -24,17 +24,53 @@ async function main() {
 
   console.log(`✅ Created user: ${user.name}`);
 
+  // Create default profile for user
+  const profile = await prisma.profile.upsert({
+    where: { id: 'default-profile' },
+    update: {},
+    create: {
+      id: 'default-profile',
+      userId: user.id,
+      name: 'Main',
+      avatar: '💪',
+      age: 29,
+      height: 180,
+      weight: 82.5,
+      fitnessGoal: 'muscle_gain',
+      fitnessLevel: 'intermediate',
+      activityLevel: 'active',
+      targetCalories: 2800,
+      targetProtein: 180,
+      targetCarbs: 300,
+      targetFat: 90,
+      targetFiber: 30,
+      targetSteps: 10000,
+      targetWater: 3.5,
+      targetSleep: 8,
+      isActive: true,
+      sortOrder: 0,
+    },
+  });
+
+  // Set as active profile for user
+  await prisma.user.update({
+    where: { id: user.id },
+    data: { activeProfileId: profile.id },
+  });
+
+  console.log(`✅ Created profile: ${profile.name}`);
+
   // Create food categories
   const categories = [
-    { name: 'Protein', icon: '🥩', color: '#EF4444' },
-    { name: 'Carbohydrates', icon: '🍚', color: '#F59E0B' },
-    { name: 'Fats', icon: '🥑', color: '#10B981' },
-    { name: 'Vegetables', icon: '🥦', color: '#22C55E' },
-    { name: 'Fruits', icon: '🍎', color: '#EAB308' },
-    { name: 'Dairy', icon: '🥛', color: '#64748B' },
-    { name: 'Supplements', icon: '💊', color: '#8B5CF6' },
-    { name: 'Beverages', icon: '🥤', color: '#06B6D4' },
-    { name: 'Indian Foods', icon: '🍛', color: '#FF6B35' },
+    { name: 'Protein', icon: '🥩', color: '#EF4444', profileId: profile.id },
+    { name: 'Carbohydrates', icon: '🍚', color: '#F59E0B', profileId: profile.id },
+    { name: 'Fats', icon: '🥑', color: '#10B981', profileId: profile.id },
+    { name: 'Vegetables', icon: '🥦', color: '#22C55E', profileId: profile.id },
+    { name: 'Fruits', icon: '🍎', color: '#EAB308', profileId: profile.id },
+    { name: 'Dairy', icon: '🥛', color: '#64748B', profileId: profile.id },
+    { name: 'Supplements', icon: '💊', color: '#8B5CF6', profileId: profile.id },
+    { name: 'Beverages', icon: '🥤', color: '#06B6D4', profileId: profile.id },
+    { name: 'Indian Foods', icon: '🍛', color: '#FF6B35', profileId: profile.id },
   ];
 
   const createdCategories: Record<string, string> = {};
@@ -234,7 +270,7 @@ async function main() {
       create: {
         id: `exercise-${exercise.name.toLowerCase().replace(/\s+/g, '-')}`,
         ...exercise,
-        userId: user.id,
+        profileId: profile.id,
       },
     });
   }
@@ -246,9 +282,9 @@ async function main() {
     const ex = await prisma.exercise.findFirst({ where: { name: exName } });
     if (ex) {
       await prisma.exerciseConfig.upsert({
-        where: { userId_exerciseId: { userId: user.id, exerciseId: ex.id } },
+        where: { profileId_exerciseId: { profileId: profile.id, exerciseId: ex.id } },
         update: { isFavorite: true },
-        create: { userId: user.id, exerciseId: ex.id, isFavorite: true },
+        create: { profileId: profile.id, exerciseId: ex.id, isFavorite: true },
       });
     }
   }
@@ -341,7 +377,7 @@ async function main() {
         volume: workout.volume,
         rpe: workout.rpe,
         completed: workout.completed,
-        userId: user.id,
+        profileId: profile.id,
         exercises: {
           create: workout.exercises.map((ex) => ({
             order: ex.order,
@@ -461,7 +497,7 @@ async function main() {
     await prisma.meal.create({
       data: {
         ...mealData,
-        userId: user.id,
+        profileId: profile.id,
         foods: {
           create: foods,
         },
@@ -480,7 +516,7 @@ async function main() {
 
   for (const m of measurements) {
     await prisma.measurement.create({
-      data: { ...m, userId: user.id },
+      data: { ...m, profileId: profile.id },
     });
   }
   console.log(`✅ Created ${measurements.length} measurements`);
@@ -495,7 +531,7 @@ async function main() {
   ];
 
   for (const cs of cardioSessions) {
-    await prisma.cardioSession.create({ data: { ...cs, userId: user.id } });
+    await prisma.cardioSession.create({ data: { ...cs, profileId: profile.id } });
   }
   console.log(`✅ Created ${cardioSessions.length} cardio sessions`);
 
@@ -505,10 +541,10 @@ async function main() {
     date.setDate(date.getDate() - i);
     date.setHours(0, 0, 0, 0);
     await prisma.stepsEntry.upsert({
-      where: { userId_date: { userId: user.id, date } },
+      where: { profileId_date: { profileId: profile.id, date } },
       update: {},
       create: {
-        userId: user.id,
+        profileId: profile.id,
         date,
         steps: 8000 + Math.floor(Math.random() * 5000),
         goal: 10000,
@@ -523,10 +559,10 @@ async function main() {
     date.setDate(date.getDate() - i);
     date.setHours(0, 0, 0, 0);
     await prisma.waterEntry.upsert({
-      where: { userId_date: { userId: user.id, date } },
+      where: { profileId_date: { profileId: profile.id, date } },
       update: {},
       create: {
-        userId: user.id,
+        profileId: profile.id,
         date,
         amount: 2.5 + Math.random() * 1.5,
         goal: 3.5,
@@ -550,10 +586,10 @@ async function main() {
 
     const duration = 7.5 + (Math.random() - 0.5);
     await prisma.sleepEntry.upsert({
-      where: { userId_date: { userId: user.id, date } },
+      where: { profileId_date: { profileId: profile.id, date } },
       update: {},
       create: {
-        userId: user.id,
+        profileId: profile.id,
         date,
         bedTime,
         wakeTime,
@@ -582,7 +618,7 @@ async function main() {
   ];
 
   for (const habit of habits) {
-    const created = await prisma.habit.create({ data: { ...habit, userId: user.id } });
+    const created = await prisma.habit.create({ data: { ...habit, profileId: profile.id } });
 
     // Add some completions for the last 14 days
     for (let i = 13; i >= 0; i--) {
@@ -606,9 +642,9 @@ async function main() {
     date.setDate(date.getDate() - i);
     date.setHours(0, 0, 0, 0);
     await prisma.creatineEntry.upsert({
-      where: { userId_date: { userId: user.id, date } },
+      where: { profileId_date: { profileId: profile.id, date } },
       update: {},
-      create: { userId: user.id, date, amount: 5, taken: Math.random() > 0.1 },
+      create: { profileId: profile.id, date, amount: 5, taken: Math.random() > 0.1 },
     });
   }
   console.log('✅ Created creatine entries');
@@ -629,10 +665,10 @@ async function main() {
     const readinessScore = Math.round(((mood + energy + (10 - stress) + (10 - soreness) + motivation + appetite + digestion) / 70) * 100);
 
     await prisma.dailyCheckIn.upsert({
-      where: { userId_date: { userId: user.id, date } },
+      where: { profileId_date: { profileId: profile.id, date } },
       update: {},
       create: {
-        userId: user.id,
+        profileId: profile.id,
         date,
         mood,
         energy,
@@ -655,7 +691,7 @@ async function main() {
   ];
 
   for (const sm of socialMeals) {
-    await prisma.socialMeal.create({ data: { ...sm, userId: user.id } });
+    await prisma.socialMeal.create({ data: { ...sm, profileId: profile.id } });
   }
   console.log(`✅ Created ${socialMeals.length} social meals`);
 
@@ -748,7 +784,7 @@ async function main() {
     await prisma.recipe.create({
       data: {
         ...recipeData,
-        userId: user.id,
+        profileId: profile.id,
         foods: {
           create: foods.map((f, idx) => ({
             foodId: foodMap[f.foodName],
@@ -782,9 +818,9 @@ async function main() {
     const food = await prisma.food.findFirst({ where: { name: foodName } });
     if (food) {
       await prisma.foodFavorite.upsert({
-        where: { userId_foodId: { userId: user.id, foodId: food.id } },
+        where: { profileId_foodId: { profileId: profile.id, foodId: food.id } },
         update: {},
-        create: { userId: user.id, foodId: food.id },
+        create: { profileId: profile.id, foodId: food.id },
       });
     }
   }
@@ -792,10 +828,10 @@ async function main() {
 
   // Create settings
   await prisma.settings.upsert({
-    where: { userId: user.id },
+    where: { profileId: profile.id },
     update: {},
     create: {
-      userId: user.id,
+      profileId: profile.id,
       theme: 'dark',
       units: 'metric',
       language: 'en',
@@ -925,7 +961,7 @@ async function main() {
         description: routine.description,
         type: routine.type,
         isTemplate: routine.isTemplate,
-        userId: user.id,
+        profileId: profile.id,
         exercises: {
           create: routine.exercises.map((ex) => ({
             order: ex.order,
@@ -949,7 +985,7 @@ async function main() {
       date: new Date(),
       startTime: new Date(Date.now() - 30 * 60 * 1000), // Started 30 minutes ago
       status: 'active',
-      userId: user.id,
+      profileId: profile.id,
       routineId: (await prisma.workoutRoutine.findFirst({ where: { name: 'Push/Pull/Legs - Push A' } }))?.id,
       exercises: {
         create: [
@@ -1091,7 +1127,7 @@ async function main() {
         rpe: session.rpe,
         completed: session.completed,
         status: session.status,
-        userId: user.id,
+        profileId: profile.id,
         routineId: session.routineId,
         exercises: {
           create: session.exercises.map((ex) => ({

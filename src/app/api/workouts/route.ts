@@ -1,24 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withUser, DEFAULT_USER_ID } from '@/lib/api-utils';
+import { withProfile, DEFAULT_PROFILE_ID } from '@/lib/api-utils';
 import { workoutService } from '@/lib/services';
 import { prisma } from '@/lib/prisma';
 
 export async function GET(request: NextRequest) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     const { searchParams } = new URL(request.url);
     const limit = searchParams.get('limit') ? parseInt(searchParams.get('limit')!) : undefined;
     const completed = searchParams.get('completed');
 
-    const where: any = { userId };
+    const where: any = { profileId };
     if (completed !== null) where.completed = completed === 'true';
 
-    const workouts = await workoutService.getAll(userId, { take: limit, where });
+    const workouts = await workoutService.getAll(profileId, { take: limit, where });
     return NextResponse.json(workouts);
   });
 }
 
 export async function POST(request: NextRequest) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     try {
       const body = await request.json();
       const { exercises, ...workoutData } = body;
@@ -26,7 +26,7 @@ export async function POST(request: NextRequest) {
       const workout = await prisma.workout.create({
         data: {
           ...workoutData,
-          userId,
+          profileId,
           exercises: {
             create: exercises?.map((ex: any, index: number) => ({
               order: ex.order ?? index + 1,

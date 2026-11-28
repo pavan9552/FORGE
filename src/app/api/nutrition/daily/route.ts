@@ -1,18 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withUser } from '@/lib/api-utils';
+import { withProfile } from '@/lib/api-utils';
 import { nutritionService } from '@/lib/services';
 import { prisma } from '@/lib/prisma';
 
 export async function GET(request: NextRequest) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     const { searchParams } = new URL(request.url);
     const dateParam = searchParams.get('date');
     const date = dateParam ? new Date(dateParam) : new Date();
 
-    const totals = await nutritionService.getDailyTotals(userId, date);
+    const totals = await nutritionService.getDailyTotals(profileId, date);
 
     // Also get settings for targets
-    const settings = await prisma.settings.findUnique({ where: { userId } });
+    const settings = await prisma.settings.findUnique({ where: { profileId } });
 
     return NextResponse.json({
       date: date.toISOString().split('T')[0],

@@ -2,13 +2,13 @@ import { prisma } from '@/lib/prisma';
 import type { Prisma } from '@prisma/client';
 
 export const measurementService = {
-  async getAll(userId: string, options?: {
+  async getAll(profileId: string, options?: {
     startDate?: Date;
     endDate?: Date;
     take?: number;
     skip?: number;
   }) {
-    const where: Prisma.MeasurementWhereInput = { userId };
+    const where: Prisma.MeasurementWhereInput = { profileId };
     if (options?.startDate || options?.endDate) {
       where.date = {
         ...(options.startDate ? { gte: options.startDate } : {}),
@@ -24,9 +24,9 @@ export const measurementService = {
     });
   },
 
-  async getLatest(userId: string) {
+  async getLatest(profileId: string) {
     return prisma.measurement.findFirst({
-      where: { userId },
+      where: { profileId },
       orderBy: { date: 'desc' },
     });
   },
@@ -35,8 +35,8 @@ export const measurementService = {
     return prisma.measurement.findUnique({ where: { id } });
   },
 
-  async create(userId: string, data: Prisma.MeasurementUncheckedCreateInput) {
-    return prisma.measurement.create({ data: { ...data, userId } });
+  async create(profileId: string, data: Prisma.MeasurementUncheckedCreateInput) {
+    return prisma.measurement.create({ data: { ...data, profileId } });
   },
 
   async update(id: string, data: Prisma.MeasurementUpdateInput) {
@@ -47,30 +47,30 @@ export const measurementService = {
     return prisma.measurement.delete({ where: { id } });
   },
 
-  async getWeightHistory(userId: string, limit = 50) {
+  async getWeightHistory(profileId: string, limit = 50) {
     return prisma.measurement.findMany({
-      where: { userId, weight: { not: null } },
+      where: { profileId, weight: { not: null } },
       take: limit,
       orderBy: { date: 'asc' },
       select: { date: true, weight: true, bodyFat: true },
     });
   },
 
-  async getBodyFatHistory(userId: string, limit = 50) {
+  async getBodyFatHistory(profileId: string, limit = 50) {
     return prisma.measurement.findMany({
-      where: { userId, bodyFat: { not: null } },
+      where: { profileId, bodyFat: { not: null } },
       take: limit,
       orderBy: { date: 'asc' },
       select: { date: true, bodyFat: true, weight: true },
     });
   },
 
-  async getMeasurementsHistory(userId: string, fields: string[], limit = 50) {
+  async getMeasurementsHistory(profileId: string, fields: string[], limit = 50) {
     const select: Record<string, boolean> = { date: true };
     for (const field of fields) select[field] = true;
 
     return prisma.measurement.findMany({
-      where: { userId },
+      where: { profileId },
       take: limit,
       orderBy: { date: 'asc' },
       select,
@@ -78,8 +78,8 @@ export const measurementService = {
   },
 
   // Weight Tracking with 7-day rolling average
-  async getWeightStats(userId: string, startDate?: Date, endDate?: Date) {
-    const where: Prisma.MeasurementWhereInput = { userId, weight: { not: null } };
+  async getWeightStats(profileId: string, startDate?: Date, endDate?: Date) {
+    const where: Prisma.MeasurementWhereInput = { profileId, weight: { not: null } };
     if (startDate || endDate) {
       where.date = {
         ...(startDate ? { gte: startDate } : {}),
@@ -149,9 +149,9 @@ export const measurementService = {
     };
   },
 
-  async getWeightRollingAverage(userId: string, days = 7) {
+  async getWeightRollingAverage(profileId: string, days = 7) {
     const entries = await prisma.measurement.findMany({
-      where: { userId, weight: { not: null } },
+      where: { profileId, weight: { not: null } },
       orderBy: { date: 'desc' },
       take: days,
       select: { date: true, weight: true },
@@ -163,8 +163,8 @@ export const measurementService = {
   },
 
   // Body Fat Tracking
-  async getBodyFatStats(userId: string, startDate?: Date, endDate?: Date) {
-    const where: Prisma.MeasurementWhereInput = { userId, bodyFat: { not: null } };
+  async getBodyFatStats(profileId: string, startDate?: Date, endDate?: Date) {
+    const where: Prisma.MeasurementWhereInput = { profileId, bodyFat: { not: null } };
     if (startDate || endDate) {
       where.date = {
         ...(startDate ? { gte: startDate } : {}),

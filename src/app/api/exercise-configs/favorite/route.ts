@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withUser } from '@/lib/api-utils';
+import { withProfile } from '@/lib/api-utils';
 import { prisma } from '@/lib/prisma';
 
 export async function POST(request: NextRequest) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     try {
       const body = await request.json();
       const { exerciseId } = body;
@@ -20,9 +20,9 @@ export async function POST(request: NextRequest) {
 
       // Create or update exercise config with favorite flag
       const config = await prisma.exerciseConfig.upsert({
-        where: { userId_exerciseId: { userId, exerciseId } },
+        where: { profileId_exerciseId: { profileId, exerciseId } },
         update: { isFavorite: true },
-        create: { userId, exerciseId, isFavorite: true },
+        create: { profileId, exerciseId, isFavorite: true },
       });
 
       return NextResponse.json(config, { status: 201 });
@@ -34,7 +34,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     try {
       const { searchParams } = new URL(request.url);
       const exerciseId = searchParams.get('exerciseId');
@@ -44,7 +44,7 @@ export async function DELETE(request: NextRequest) {
       }
 
       const config = await prisma.exerciseConfig.findUnique({
-        where: { userId_exerciseId: { userId, exerciseId } },
+        where: { profileId_exerciseId: { profileId, exerciseId } },
       });
 
       if (!config) {
@@ -52,7 +52,7 @@ export async function DELETE(request: NextRequest) {
       }
 
       await prisma.exerciseConfig.update({
-        where: { userId_exerciseId: { userId, exerciseId } },
+        where: { profileId_exerciseId: { profileId, exerciseId } },
         data: { isFavorite: false },
       });
 

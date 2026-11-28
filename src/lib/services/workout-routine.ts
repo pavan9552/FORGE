@@ -2,14 +2,14 @@ import { prisma } from '@/lib/prisma';
 import type { Prisma } from '@prisma/client';
 
 export const workoutRoutineService = {
-  async getAll(userId: string, options?: {
+  async getAll(profileId: string, options?: {
     take?: number;
     skip?: number;
     orderBy?: Prisma.WorkoutRoutineOrderByWithRelationInput;
     where?: Prisma.WorkoutRoutineWhereInput;
   }) {
     return prisma.workoutRoutine.findMany({
-      where: { userId, ...options?.where },
+      where: { profileId, ...options?.where },
       take: options?.take,
       skip: options?.skip,
       orderBy: options?.orderBy ?? { createdAt: 'desc' },
@@ -22,9 +22,9 @@ export const workoutRoutineService = {
     });
   },
 
-  async getTemplates(userId: string) {
+  async getTemplates(profileId: string) {
     return prisma.workoutRoutine.findMany({
-      where: { userId, isTemplate: true },
+      where: { profileId, isTemplate: true },
       orderBy: { createdAt: 'desc' },
       include: {
         exercises: {
@@ -47,7 +47,7 @@ export const workoutRoutineService = {
     });
   },
 
-  async create(userId: string, data: Prisma.WorkoutRoutineUncheckedCreateInput & {
+  async create(profileId: string, data: Prisma.WorkoutRoutineUncheckedCreateInput & {
     exercises?: Array<{
       exerciseId: string;
       order: number;
@@ -62,7 +62,7 @@ export const workoutRoutineService = {
     return prisma.workoutRoutine.create({
       data: {
         ...routineData,
-        userId,
+        profileId,
         exercises: {
           create: exercises?.map((ex) => ({
             order: ex.order,
@@ -159,12 +159,12 @@ export const workoutRoutineService = {
     return prisma.workoutRoutine.delete({ where: { id } });
   },
 
-  async duplicate(id: string, userId: string, newName: string) {
+  async duplicate(id: string, profileId: string, newName: string) {
     const routine = await this.getById(id);
     if (!routine) throw new Error('Routine not found');
 
-    return this.create(userId, {
-      userId,
+    return this.create(profileId, {
+      profileId,
       name: newName,
       description: routine.description,
       type: routine.type,
@@ -183,14 +183,14 @@ export const workoutRoutineService = {
 };
 
 export const workoutSessionService = {
-  async getAll(userId: string, options?: {
+  async getAll(profileId: string, options?: {
     take?: number;
     skip?: number;
     orderBy?: Prisma.WorkoutSessionOrderByWithRelationInput;
     where?: Prisma.WorkoutSessionWhereInput;
   }) {
     return prisma.workoutSession.findMany({
-      where: { userId, ...options?.where },
+      where: { profileId, ...options?.where },
       take: options?.take,
       skip: options?.skip,
       orderBy: options?.orderBy ?? { date: 'desc' },
@@ -230,9 +230,9 @@ export const workoutSessionService = {
     });
   },
 
-  async getActive(userId: string) {
+  async getActive(profileId: string) {
     return prisma.workoutSession.findFirst({
-      where: { userId, status: 'active' },
+      where: { profileId, status: 'active' },
       include: {
         exercises: {
           include: {
@@ -253,7 +253,7 @@ export const workoutSessionService = {
     });
   },
 
-  async create(userId: string, data: Prisma.WorkoutSessionUncheckedCreateInput & {
+  async create(profileId: string, data: Prisma.WorkoutSessionUncheckedCreateInput & {
     exercises?: Array<{
       exerciseId: string;
       order: number;
@@ -273,7 +273,7 @@ export const workoutSessionService = {
     return prisma.workoutSession.create({
       data: {
         ...sessionData,
-        userId,
+        profileId,
         status: 'active',
         startTime: new Date(),
         exercises: {
@@ -307,13 +307,13 @@ export const workoutSessionService = {
     });
   },
 
-  async startFromRoutine(userId: string, routineId: string) {
+  async startFromRoutine(profileId: string, routineId: string) {
     const routine = await workoutRoutineService.getById(routineId);
     if (!routine) throw new Error('Routine not found');
 
     // Get previous session for this routine to show previous performance
     const previousSession = await prisma.workoutSession.findFirst({
-      where: { userId, routineId, completed: true },
+      where: { profileId, routineId, completed: true },
       orderBy: { date: 'desc' },
       include: {
         exercises: {
@@ -326,8 +326,8 @@ export const workoutSessionService = {
       },
     });
 
-    const session = await this.create(userId, {
-      userId,
+    const session = await this.create(profileId, {
+      profileId,
       name: routine.name,
       description: routine.description,
       routineId,
@@ -461,7 +461,7 @@ export const workoutSessionService = {
     });
 
     const exerciseConfig = await prisma.exerciseConfig.findUnique({
-      where: { userId_exerciseId: { userId: session.userId, exerciseId } },
+      where: { profileId_exerciseId: { profileId: session.profileId, exerciseId } },
     });
 
     const defaultSets = sets ?? exerciseConfig?.defaultSets ?? 3;
@@ -589,9 +589,9 @@ export const workoutSessionService = {
     });
   },
 
-  async getPreviousPerformance(userId: string, exerciseId: string, routineId?: string) {
+  async getPreviousPerformance(profileId: string, exerciseId: string, routineId?: string) {
     const where: Prisma.WorkoutSessionWhereInput = {
-      userId,
+      profileId,
       completed: true,
       exercises: { some: { exerciseId } },
     };

@@ -3,12 +3,12 @@ import type { Prisma } from '@prisma/client';
 
 export const lifestyleService = {
   // Steps
-  async getSteps(userId: string, options?: {
+  async getSteps(profileId: string, options?: {
     startDate?: Date;
     endDate?: Date;
     take?: number;
   }) {
-    const where: Prisma.StepsEntryWhereInput = { userId };
+    const where: Prisma.StepsEntryWhereInput = { profileId };
     if (options?.startDate || options?.endDate) {
       where.date = {
         ...(options.startDate ? { gte: options.startDate } : {}),
@@ -23,30 +23,30 @@ export const lifestyleService = {
     });
   },
 
-  async getTodaySteps(userId: string, date = new Date()) {
+  async getTodaySteps(profileId: string, date = new Date()) {
     const start = new Date(date);
     start.setHours(0, 0, 0, 0);
     const end = new Date(date);
     end.setHours(23, 59, 59, 999);
 
     return prisma.stepsEntry.findFirst({
-      where: { userId, date: { gte: start, lte: end } },
+      where: { profileId, date: { gte: start, lte: end } },
     });
   },
 
-  async upsertSteps(userId: string, date: Date, steps: number, goal = 10000) {
+  async upsertSteps(profileId: string, date: Date, steps: number, goal = 10000) {
     const start = new Date(date);
     start.setHours(0, 0, 0, 0);
 
     return prisma.stepsEntry.upsert({
-      where: { userId_date: { userId, date: start } },
+      where: { profileId_date: { profileId, date: start } },
       update: { steps, goal },
-      create: { userId, date: start, steps, goal },
+      create: { profileId, date: start, steps, goal },
     });
   },
 
-  async getStepsStats(userId: string, startDate?: Date, endDate?: Date) {
-    const where: Prisma.StepsEntryWhereInput = { userId };
+  async getStepsStats(profileId: string, startDate?: Date, endDate?: Date) {
+    const where: Prisma.StepsEntryWhereInput = { profileId };
     if (startDate || endDate) {
       where.date = {
         ...(startDate ? { gte: startDate } : {}),
@@ -111,27 +111,27 @@ export const lifestyleService = {
     };
   },
 
-  async getWeeklySteps(userId: string) {
+  async getWeeklySteps(profileId: string) {
     const startOfWeek = new Date();
     startOfWeek.setDate(startOfWeek.getDate() - startOfWeek.getDay());
     startOfWeek.setHours(0, 0, 0, 0);
-    return this.getStepsStats(userId, startOfWeek);
+    return this.getStepsStats(profileId, startOfWeek);
   },
 
-  async getMonthlySteps(userId: string) {
+  async getMonthlySteps(profileId: string) {
     const startOfMonth = new Date();
     startOfMonth.setDate(1);
     startOfMonth.setHours(0, 0, 0, 0);
-    return this.getStepsStats(userId, startOfMonth);
+    return this.getStepsStats(profileId, startOfMonth);
   },
 
   // Water
-  async getWater(userId: string, options?: {
+  async getWater(profileId: string, options?: {
     startDate?: Date;
     endDate?: Date;
     take?: number;
   }) {
-    const where: Prisma.WaterEntryWhereInput = { userId };
+    const where: Prisma.WaterEntryWhereInput = { profileId };
     if (options?.startDate || options?.endDate) {
       where.date = {
         ...(options.startDate ? { gte: options.startDate } : {}),
@@ -146,41 +146,41 @@ export const lifestyleService = {
     });
   },
 
-  async getTodayWater(userId: string, date = new Date()) {
+  async getTodayWater(profileId: string, date = new Date()) {
     const start = new Date(date);
     start.setHours(0, 0, 0, 0);
     const end = new Date(date);
     end.setHours(23, 59, 59, 999);
 
     return prisma.waterEntry.findFirst({
-      where: { userId, date: { gte: start, lte: end } },
+      where: { profileId, date: { gte: start, lte: end } },
     });
   },
 
-  async upsertWater(userId: string, date: Date, amount: number, goal = 3.0) {
+  async upsertWater(profileId: string, date: Date, amount: number, goal = 3.0) {
     const start = new Date(date);
     start.setHours(0, 0, 0, 0);
 
     return prisma.waterEntry.upsert({
-      where: { userId_date: { userId, date: start } },
+      where: { profileId_date: { profileId, date: start } },
       update: { amount, goal },
-      create: { userId, date: start, amount, goal },
+      create: { profileId, date: start, amount, goal },
     });
   },
 
-  async addWater(userId: string, date: Date, amount: number) {
-    const existing = await this.getTodayWater(userId, date);
+  async addWater(profileId: string, date: Date, amount: number) {
+    const existing = await this.getTodayWater(profileId, date);
     const newAmount = (existing?.amount ?? 0) + amount;
-    return this.upsertWater(userId, date, newAmount, existing?.goal ?? 3.0);
+    return this.upsertWater(profileId, date, newAmount, existing?.goal ?? 3.0);
   },
 
   // Sleep
-  async getSleep(userId: string, options?: {
+  async getSleep(profileId: string, options?: {
     startDate?: Date;
     endDate?: Date;
     take?: number;
   }) {
-    const where: Prisma.SleepEntryWhereInput = { userId };
+    const where: Prisma.SleepEntryWhereInput = { profileId };
     if (options?.startDate || options?.endDate) {
       where.date = {
         ...(options.startDate ? { gte: options.startDate } : {}),
@@ -195,33 +195,33 @@ export const lifestyleService = {
     });
   },
 
-  async getTodaySleep(userId: string, date = new Date()) {
+  async getTodaySleep(profileId: string, date = new Date()) {
     const start = new Date(date);
     start.setHours(0, 0, 0, 0);
     const end = new Date(date);
     end.setHours(23, 59, 59, 999);
 
     return prisma.sleepEntry.findFirst({
-      where: { userId, date: { gte: start, lte: end } },
+      where: { profileId, date: { gte: start, lte: end } },
     });
   },
 
-  async upsertSleep(userId: string, data: Prisma.SleepEntryUncheckedCreateInput) {
+  async upsertSleep(profileId: string, data: Prisma.SleepEntryUncheckedCreateInput) {
     const start = new Date(data.date ?? new Date());
     start.setHours(0, 0, 0, 0);
 
-    const { userId: _, ...rest } = data;
+    const { profileId: _, ...rest } = data;
     return prisma.sleepEntry.upsert({
-      where: { userId_date: { userId, date: start } },
+      where: { profileId_date: { profileId, date: start } },
       update: rest,
-      create: { userId, ...rest, date: start },
+      create: { profileId, ...rest, date: start },
     });
   },
 
   // Habits
-  async getHabits(userId: string, activeOnly = true) {
+  async getHabits(profileId: string, activeOnly = true) {
     return prisma.habit.findMany({
-      where: { userId, ...(activeOnly ? { isActive: true } : {}) },
+      where: { profileId, ...(activeOnly ? { isActive: true } : {}) },
       orderBy: { createdAt: 'asc' },
       include: {
         completions: {
@@ -242,8 +242,8 @@ export const lifestyleService = {
     });
   },
 
-  async createHabit(userId: string, data: Prisma.HabitUncheckedCreateInput) {
-    return prisma.habit.create({ data: { ...data, userId } });
+  async createHabit(profileId: string, data: Prisma.HabitUncheckedCreateInput) {
+    return prisma.habit.create({ data: { ...data, profileId } });
   },
 
   async updateHabit(id: string, data: Prisma.HabitUpdateInput) {
@@ -302,12 +302,12 @@ export const lifestyleService = {
   },
 
   // Creatine
-  async getCreatine(userId: string, options?: {
+  async getCreatine(profileId: string, options?: {
     startDate?: Date;
     endDate?: Date;
     take?: number;
   }) {
-    const where: Prisma.CreatineEntryWhereInput = { userId };
+    const where: Prisma.CreatineEntryWhereInput = { profileId };
     if (options?.startDate || options?.endDate) {
       where.date = {
         ...(options.startDate ? { gte: options.startDate } : {}),
@@ -322,35 +322,35 @@ export const lifestyleService = {
     });
   },
 
-  async getTodayCreatine(userId: string, date = new Date()) {
+  async getTodayCreatine(profileId: string, date = new Date()) {
     const start = new Date(date);
     start.setHours(0, 0, 0, 0);
     const end = new Date(date);
     end.setHours(23, 59, 59, 999);
 
     return prisma.creatineEntry.findFirst({
-      where: { userId, date: { gte: start, lte: end } },
+      where: { profileId, date: { gte: start, lte: end } },
     });
   },
 
-  async upsertCreatine(userId: string, date: Date, amount = 5, taken = true) {
+  async upsertCreatine(profileId: string, date: Date, amount = 5, taken = true) {
     const start = new Date(date);
     start.setHours(0, 0, 0, 0);
 
     return prisma.creatineEntry.upsert({
-      where: { userId_date: { userId, date: start } },
+      where: { profileId_date: { profileId, date: start } },
       update: { amount, taken },
-      create: { userId, date: start, amount, taken },
+      create: { profileId, date: start, amount, taken },
     });
   },
 
   // Daily Check-in
-  async getDailyCheckIns(userId: string, options?: {
+  async getDailyCheckIns(profileId: string, options?: {
     startDate?: Date;
     endDate?: Date;
     take?: number;
   }) {
-    const where: Prisma.DailyCheckInWhereInput = { userId };
+    const where: Prisma.DailyCheckInWhereInput = { profileId };
     if (options?.startDate || options?.endDate) {
       where.date = {
         ...(options.startDate ? { gte: options.startDate } : {}),
@@ -365,18 +365,18 @@ export const lifestyleService = {
     });
   },
 
-  async getTodayCheckIn(userId: string, date = new Date()) {
+  async getTodayCheckIn(profileId: string, date = new Date()) {
     const start = new Date(date);
     start.setHours(0, 0, 0, 0);
     const end = new Date(date);
     end.setHours(23, 59, 59, 999);
 
     return prisma.dailyCheckIn.findFirst({
-      where: { userId, date: { gte: start, lte: end } },
+      where: { profileId, date: { gte: start, lte: end } },
     });
   },
 
-  async upsertCheckIn(userId: string, data: Prisma.DailyCheckInUncheckedCreateInput) {
+  async upsertCheckIn(profileId: string, data: Prisma.DailyCheckInUncheckedCreateInput) {
     const start = new Date(data.date ?? new Date());
     start.setHours(0, 0, 0, 0);
 
@@ -387,21 +387,21 @@ export const lifestyleService = {
       ? Math.round((values.reduce((a, b) => a + b, 0) / values.length / 10) * 100)
       : null;
 
-    const { userId: _, ...rest } = data;
+    const { profileId: _, ...rest } = data;
     return prisma.dailyCheckIn.upsert({
-      where: { userId_date: { userId, date: start } },
+      where: { profileId_date: { profileId, date: start } },
       update: { ...rest, readinessScore },
-      create: { userId, ...rest, date: start, readinessScore },
+      create: { profileId, ...rest, date: start, readinessScore },
     });
   },
 
   // Social Meals
-  async getSocialMeals(userId: string, options?: {
+  async getSocialMeals(profileId: string, options?: {
     startDate?: Date;
     endDate?: Date;
     take?: number;
   }) {
-    const where: Prisma.SocialMealWhereInput = { userId };
+    const where: Prisma.SocialMealWhereInput = { profileId };
     if (options?.startDate || options?.endDate) {
       where.date = {
         ...(options.startDate ? { gte: options.startDate } : {}),
@@ -416,12 +416,12 @@ export const lifestyleService = {
     });
   },
 
-  async createSocialMeal(userId: string, data: Prisma.SocialMealUncheckedCreateInput) {
+  async createSocialMeal(profileId: string, data: Prisma.SocialMealUncheckedCreateInput) {
     const { date, ...rest } = data;
     return prisma.socialMeal.create({
       data: {
         ...rest,
-        userId,
+        profileId,
         date: date ? new Date(date) : new Date()
       }
     });

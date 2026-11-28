@@ -7,7 +7,7 @@ import { nutritionService } from './nutrition';
 
 export const fatlossService = {
   // Get comprehensive fat-loss intelligence dashboard data
-  async getDashboard(userId: string) {
+  async getDashboard(profileId: string) {
     const [
       weightStats,
       bodyFatStats,
@@ -16,13 +16,13 @@ export const fatlossService = {
       weeklyNutrition,
       measurements,
     ] = await Promise.all([
-      measurementService.getWeightStats(userId),
-      measurementService.getBodyFatStats(userId),
-      lifestyleService.getWeeklySteps(userId),
-      cardioService.getWeeklyStats(userId),
-      nutritionService.getWeeklyTotals(userId),
+      measurementService.getWeightStats(profileId),
+      measurementService.getBodyFatStats(profileId),
+      lifestyleService.getWeeklySteps(profileId),
+      cardioService.getWeeklyStats(profileId),
+      nutritionService.getWeeklyTotals(profileId),
       prisma.measurement.findMany({
-        where: { userId },
+        where: { profileId },
         orderBy: { date: 'desc' },
         take: 1,
         select: { weight: true, bodyFat: true, chest: true, waist: true, hips: true, bicep: true, thigh: true, calf: true, neck: true, forearm: true, shoulder: true },
@@ -101,7 +101,7 @@ export const fatlossService = {
   },
 
   // Get detailed trend analysis
-  async getTrendAnalysis(userId: string, days = 90) {
+  async getTrendAnalysis(profileId: string, days = 90) {
     const endDate = new Date();
     const startDate = new Date();
     startDate.setDate(startDate.getDate() - days);
@@ -113,11 +113,11 @@ export const fatlossService = {
       cardioSessions,
       nutritionTotals,
     ] = await Promise.all([
-      measurementService.getWeightStats(userId, startDate, endDate),
-      measurementService.getBodyFatStats(userId, startDate, endDate),
-      lifestyleService.getSteps(userId, { startDate, endDate }),
-      cardioService.getAll(userId, { startDate, endDate }),
-      nutritionService.getDailyTotals(userId, startDate, endDate),
+      measurementService.getWeightStats(profileId, startDate, endDate),
+      measurementService.getBodyFatStats(profileId, startDate, endDate),
+      lifestyleService.getSteps(profileId, { startDate, endDate }),
+      cardioService.getAll(profileId, { startDate, endDate }),
+      nutritionService.getDailyTotals(profileId, startDate, endDate),
     ]);
 
     // Calculate correlations
@@ -157,7 +157,7 @@ export const fatlossService = {
   },
 
   // Get weekly report data
-  async getWeeklyReport(userId: string, weekOffset = 0) {
+  async getWeeklyReport(profileId: string, weekOffset = 0) {
     const endDate = new Date();
     endDate.setDate(endDate.getDate() - endDate.getDay() - 1 + weekOffset * 7);
     endDate.setHours(23, 59, 59, 999);
@@ -172,11 +172,11 @@ export const fatlossService = {
       weeklyCardio,
       weeklyNutrition,
     ] = await Promise.all([
-      measurementService.getWeightStats(userId, startDate, endDate),
-      measurementService.getBodyFatStats(userId, startDate, endDate),
-      lifestyleService.getStepsStats(userId, startDate, endDate),
-      cardioService.getStats(userId, startDate, endDate),
-      nutritionService.getWeeklyTotals(userId),
+      measurementService.getWeightStats(profileId, startDate, endDate),
+      measurementService.getBodyFatStats(profileId, startDate, endDate),
+      lifestyleService.getStepsStats(profileId, startDate, endDate),
+      cardioService.getStats(profileId, startDate, endDate),
+      nutritionService.getWeeklyTotals(profileId),
     ]);
 
     const weightChange = weightStats.totalChange;

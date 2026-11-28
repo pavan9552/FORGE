@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withUser } from '@/lib/api-utils';
+import { withProfile } from '@/lib/api-utils';
 import { lifestyleService } from '@/lib/services';
 import { prisma } from '@/lib/prisma';
 
@@ -7,13 +7,13 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     const { id } = await params;
     const body = await request.json();
     const { date, count, notes } = body;
 
     const habit = await prisma.habit.findUnique({ where: { id } });
-    if (!habit || habit.userId !== userId) {
+    if (!habit || habit.profileId !== profileId) {
       return NextResponse.json({ error: 'Habit not found' }, { status: 404 });
     }
 
@@ -26,13 +26,13 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     const { id } = await params;
     const { searchParams } = new URL(request.url);
     const date = searchParams.get('date') ?? new Date().toISOString();
 
     const habit = await prisma.habit.findUnique({ where: { id } });
-    if (!habit || habit.userId !== userId) {
+    if (!habit || habit.profileId !== profileId) {
       return NextResponse.json({ error: 'Habit not found' }, { status: 404 });
     }
 

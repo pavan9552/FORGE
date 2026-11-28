@@ -7,7 +7,11 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "postinstall": "prisma skills sync || exit 0"
+    "postinstall": "prisma skills sync || exit 0",
+    "db:seed": "ts-node prisma/seed.ts"
+  },
+  "prisma": {
+    "seed": "ts-node prisma/seed.ts"
   },
   "dependencies": {
     "@prisma/client": "^5.22.0",
@@ -18,10 +22,12 @@
     "framer-motion": "^14.14.0",
     "lucide-react": "^1.80.0",
     "next": "16.4.6",
+    "next-pwa": "^5.6.0",
     "prisma": "^5.22.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "recharts": "^3.11.1",
+    "sharp": "^0.35.5",
     "tailwind-merge": "^3.7.1",
     "three": "^0.187.0"
   },
@@ -33,6 +39,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "tailwindcss": "4.3.3",
+    "ts-node": "^10.9.2",
     "typescript": "^5"
   }
 }

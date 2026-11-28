@@ -1,19 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withUser } from '@/lib/api-utils';
+import { withProfile } from '@/lib/api-utils';
 import { prisma } from '@/lib/prisma';
 
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     try {
       const { id: exerciseId } = await params;
 
       // Get completed workout sessions that include this exercise
       const sessions = await prisma.workoutSession.findMany({
         where: {
-          userId,
+          profileId,
           status: 'completed',
           exercises: {
             some: {

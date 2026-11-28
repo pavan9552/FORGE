@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withUser } from '@/lib/api-utils';
+import { withProfile } from '@/lib/api-utils';
 import { nutritionService } from '@/lib/services';
 import { prisma } from '@/lib/prisma';
 
@@ -7,11 +7,11 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     try {
       const { id } = await params;
       const recipe = await nutritionService.getRecipeById(id);
-      if (!recipe || recipe.userId !== userId) {
+      if (!recipe || recipe.profileId !== profileId) {
         return NextResponse.json({ error: 'Recipe not found' }, { status: 404 });
       }
       return NextResponse.json(recipe);
@@ -26,7 +26,7 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     try {
       const { id } = await params;
       const body = await request.json();
@@ -34,7 +34,7 @@ export async function PUT(
 
       // Verify ownership
       const existing = await nutritionService.getRecipeById(id);
-      if (!existing || existing.userId !== userId) {
+      if (!existing || existing.profileId !== profileId) {
         return NextResponse.json({ error: 'Recipe not found' }, { status: 404 });
       }
 
@@ -72,11 +72,11 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     try {
       const { id } = await params;
       const existing = await nutritionService.getRecipeById(id);
-      if (!existing || existing.userId !== userId) {
+      if (!existing || existing.profileId !== profileId) {
         return NextResponse.json({ error: 'Recipe not found' }, { status: 404 });
       }
 

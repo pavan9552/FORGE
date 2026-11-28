@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withUser } from '@/lib/api-utils';
+import { withProfile } from '@/lib/api-utils';
 import { nutritionService } from '@/lib/services';
 
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     try {
       const { id } = await params;
       const body = await request.json();
@@ -17,7 +17,7 @@ export async function POST(
       }
 
       const meal = await nutritionService.createMealFromRecipe(
-        userId,
+        profileId,
         id,
         new Date(date),
         servings ?? 1

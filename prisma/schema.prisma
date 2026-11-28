@@ -20,13 +20,46 @@ model User {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
+  profiles              Profile[]       @relation("UserProfiles")
+  activeProfileId       String?         @unique
+  activeProfile         Profile?        @relation("UserActiveProfile", fields: [activeProfileId], references: [id])
+}
+
+model Profile {
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation("UserProfiles", fields: [userId], references: [id], onDelete: Cascade)
+  activeUser      User?    @relation("UserActiveProfile")
+  name            String
+  avatar          String?  // emoji or image path
+  birthDate       DateTime?
+  gender          String?
+  age             Int?
+  height          Float?   // cm
+  weight          Float?   // kg
+  fitnessGoal     String?  // muscle_gain, fat_loss, maintenance, strength, endurance
+  fitnessLevel    String?  // beginner, intermediate, advanced
+  activityLevel   String?  @default("moderate") // sedentary, light, moderate, very_active, extra_active
+  targetCalories  Int?     // daily calorie target
+  targetProtein   Float?   // grams
+  targetCarbs     Float?   // grams
+  targetFat       Float?   // grams
+  targetFiber     Float?   // grams
+  targetSteps     Int?     @default(10000)
+  targetWater     Float?   @default(3.0) // liters
+  targetSleep     Float?   @default(8.0) // hours
+  // Workout preferences (JSON)
+  workoutPrefs    String?  // { preferredSplit, preferredDays, restDays, etc. }
+  isActive        Boolean  @default(false)
+  sortOrder       Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
   workouts              Workout[]
-  exercises             Exercise[]
   meals                 Meal[]
   measurements          Measurement[]
   progressPhotos        ProgressPhoto[]
   settings              Settings?
-  foods                 Food[]
   cardioSessions        CardioSession[]
   stepsEntries          StepsEntry[]
   waterEntries          WaterEntry[]
@@ -41,6 +74,13 @@ model User {
   recipes               Recipe[]
   workoutRoutines       WorkoutRoutine[]
   workoutSessions       WorkoutSession[]
+  chatHistory           ChatMessage[]
+  exercises             Exercise[]
+  foods                 Food[]
+  foodCategories        FoodCategory[]
+
+  @@index([userId])
+  @@index([userId, isActive])
 }
 
 model Workout {
@@ -56,10 +96,12 @@ model Workout {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  userId          String
-  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  profileId       String
+  profile         Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
   exercises       WorkoutExercise[]
   personalRecords PersonalRecord[]
+
+  @@index([profileId])
 }
 
 model WorkoutExercise {
@@ -78,6 +120,8 @@ model WorkoutExercise {
   workout     Workout @relation(fields: [workoutId], references: [id], onDelete: Cascade)
   exerciseId  String
   exercise    Exercise @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+
+  @@index([workoutId])
 }
 
 model Exercise {
@@ -93,8 +137,8 @@ model Exercise {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  userId                   String?
-  user                     User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  profileId                String?
+  profile                  Profile?  @relation(fields: [profileId], references: [id], onDelete: SetNull)
   workoutExercises         WorkoutExercise[]
   exerciseConfigs          ExerciseConfig[]
   personalRecords          PersonalRecord[]
@@ -106,8 +150,8 @@ model ExerciseConfig {
   id            String   @id @default(cuid())
   exerciseId    String
   exercise      Exercise @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
-  userId        String
-  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  profileId     String
+  profile       Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
   defaultSets   Int      @default(3)
   defaultReps   String   @default("8-12")
   defaultRest   Int      @default(90) // seconds
@@ -118,7 +162,8 @@ model ExerciseConfig {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  @@unique([userId, exerciseId])
+  @@unique([profileId, exerciseId])
+  @@index([profileId])
 }
 
 model Meal {
@@ -135,9 +180,11 @@ model Meal {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  profileId String
+  profile   Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
   foods     MealFood[]
+
+  @@index([profileId])
 }
 
 model MealFood {
@@ -173,8 +220,8 @@ model Food {
   servingUnit String?  // g, ml, piece
   isVerified  Boolean  @default(false)
   isCustom    Boolean  @default(false)
-  userId      String?
-  user        User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  profileId   String?
+  profile     Profile? @relation(fields: [profileId], references: [id], onDelete: Cascade)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -188,6 +235,8 @@ model FoodCategory {
   name      String   @unique
   icon      String?
   color     String?
+  profileId String?
+  profile   Profile? @relation(fields: [profileId], references: [id], onDelete: Cascade)
   foods     Food[]
 }
 
@@ -210,8 +259,10 @@ model Measurement {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  userId      String
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  profileId   String
+  profile     Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId])
 }
 
 model ProgressPhoto {
@@ -231,8 +282,10 @@ model ProgressPhoto {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  userId        String
-  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  profileId     String
+  profile       Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId])
 }
 
 model CardioSession {
@@ -257,8 +310,10 @@ model CardioSession {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  userId        String
-  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  profileId     String
+  profile       Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId])
 }
 
 model StepsEntry {
@@ -269,10 +324,11 @@ model StepsEntry {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  profileId String
+  profile   Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, date])
+  @@unique([profileId, date])
+  @@index([profileId])
 }
 
 model WaterEntry {
@@ -283,10 +339,11 @@ model WaterEntry {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  profileId String
+  profile   Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, date])
+  @@unique([profileId, date])
+  @@index([profileId])
 }
 
 model SleepEntry {
@@ -306,10 +363,11 @@ model SleepEntry {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  userId        String
-  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  profileId     String
+  profile       Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, date])
+  @@unique([profileId, date])
+  @@index([profileId])
 }
 
 model Habit {
@@ -328,9 +386,11 @@ model Habit {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  userId      String
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  profileId   String
+  profile     Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
   completions HabitCompletion[]
+
+  @@index([profileId])
 }
 
 model HabitCompletion {
@@ -353,10 +413,11 @@ model CreatineEntry {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  profileId String
+  profile   Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, date])
+  @@unique([profileId, date])
+  @@index([profileId])
 }
 
 model DailyCheckIn {
@@ -374,10 +435,11 @@ model DailyCheckIn {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  userId        String
-  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  profileId     String
+  profile       Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, date])
+  @@unique([profileId, date])
+  @@index([profileId])
 }
 
 model SocialMeal {
@@ -395,8 +457,10 @@ model SocialMeal {
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
-  userId            String
-  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  profileId         String
+  profile           Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId])
 }
 
 model PersonalRecord {
@@ -412,13 +476,16 @@ model PersonalRecord {
   notes       String?
   createdAt   DateTime @default(now())
 
-  userId      String
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  profileId   String
+  profile     Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId])
 }
 
 model Settings {
   id              String  @id @default(cuid())
-  userId          String  @unique
+  profileId       String  @unique
+  profile         Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
   theme           String  @default("dark")
   units           String  @default("metric") // metric, imperial
   language        String  @default("en")
@@ -433,25 +500,24 @@ model Settings {
   targetFat       Float?  @default(85)
   targetFiber     Float?  @default(30)
   // Extended settings (JSON fields)
-  profile         String? // JSON string
+  profileData     String? // JSON string
   unitsPrefs      String? // JSON string
   notificationPrefs String? // JSON string
   appearance      String? // JSON string
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
-
-  user            User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model FoodFavorite {
   id        String   @id @default(cuid())
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  profileId String
+  profile   Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
   foodId    String
   food      Food     @relation(fields: [foodId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
 
-  @@unique([userId, foodId])
+  @@unique([profileId, foodId])
+  @@index([profileId])
 }
 
 model Recipe {
@@ -464,12 +530,14 @@ model Recipe {
   cookTime    Int?     // minutes
   imageUrl    String?
   isPublic    Boolean  @default(false)
-  userId      String
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  profileId   String
+  profile     Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   foods       RecipeFood[]
+
+  @@index([profileId])
 }
 
 model RecipeFood {
@@ -489,13 +557,15 @@ model WorkoutRoutine {
   description String?
   type        String   // push_pull_legs, upper_lower, full_body, custom
   isTemplate  Boolean  @default(false)
-  userId      String
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  profileId   String
+  profile     Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   exercises   WorkoutRoutineExercise[]
   sessions    WorkoutSession[]
+
+  @@index([profileId])
 }
 
 model WorkoutRoutineExercise {
@@ -532,11 +602,13 @@ model WorkoutSession {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  userId        String
-  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  profileId     String
+  profile       Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
   routineId     String?
   routine       WorkoutRoutine? @relation(fields: [routineId], references: [id], onDelete: SetNull)
   exercises     WorkoutSessionExercise[]
+
+  @@index([profileId])
 }
 
 model WorkoutSessionExercise {
@@ -571,4 +643,19 @@ model WorkoutSet {
   sessionExercise   WorkoutSessionExercise @relation(fields: [sessionExerciseId], references: [id], onDelete: Cascade)
 
   @@unique([sessionExerciseId, setNumber])
+}
+
+model ChatMessage {
+  id          String   @id @default(cuid())
+  role        String   // user, assistant, system
+  content     String
+  intent      String?  // parsed intent: workout_log, nutrition_log, exercise_info, etc.
+  metadata    String?  // JSON: parsed entities, confirmation data, etc.
+  createdAt   DateTime @default(now())
+
+  profileId   String
+  profile     Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId])
+  @@index([createdAt])
 }

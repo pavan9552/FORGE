@@ -3,7 +3,7 @@ import type { Prisma } from '@prisma/client';
 
 export const nutritionService = {
   // Meals
-  async getMeals(userId: string, options?: {
+  async getMeals(profileId: string, options?: {
     date?: Date;
     startDate?: Date;
     endDate?: Date;
@@ -11,7 +11,7 @@ export const nutritionService = {
     take?: number;
     skip?: number;
   }) {
-    const where: Prisma.MealWhereInput = { userId };
+    const where: Prisma.MealWhereInput = { profileId };
     if (options?.date) {
       const start = new Date(options.date);
       start.setHours(0, 0, 0, 0);
@@ -35,14 +35,14 @@ export const nutritionService = {
     });
   },
 
-  async getMealsByDate(userId: string, date: Date) {
+  async getMealsByDate(profileId: string, date: Date) {
     const start = new Date(date);
     start.setHours(0, 0, 0, 0);
     const end = new Date(date);
     end.setHours(23, 59, 59, 999);
 
     return prisma.meal.findMany({
-      where: { userId, date: { gte: start, lte: end } },
+      where: { profileId, date: { gte: start, lte: end } },
       orderBy: { date: 'asc' },
       include: { foods: true },
     });
@@ -55,9 +55,9 @@ export const nutritionService = {
     });
   },
 
-  async createMeal(userId: string, data: Prisma.MealUncheckedCreateInput) {
+  async createMeal(profileId: string, data: Prisma.MealUncheckedCreateInput) {
     return prisma.meal.create({
-      data: { ...data, userId },
+      data: { ...data, profileId },
       include: { foods: { include: { food: true } } },
     });
   },
@@ -75,10 +75,10 @@ export const nutritionService = {
   },
 
   // Daily totals
-  async getDailyTotals(userId: string, startDate: Date, endDate?: Date) {
+  async getDailyTotals(profileId: string, startDate: Date, endDate?: Date) {
     if (endDate) {
       const meals = await prisma.meal.findMany({
-        where: { userId, date: { gte: startDate, lte: endDate } },
+        where: { profileId, date: { gte: startDate, lte: endDate } },
         select: { date: true, calories: true, protein: true, carbs: true, fat: true, fiber: true },
       });
 
@@ -92,7 +92,7 @@ export const nutritionService = {
       }));
     }
 
-    const meals = await this.getMealsByDate(userId, startDate);
+    const meals = await this.getMealsByDate(profileId, startDate);
     return [{
       date: startDate,
       calories: meals.reduce((a, m) => a + m.calories, 0),
@@ -103,7 +103,7 @@ export const nutritionService = {
     }];
   },
 
-  async getWeeklyTotals(userId: string) {
+  async getWeeklyTotals(profileId: string) {
     const startDate = new Date();
     startDate.setDate(startDate.getDate() - startDate.getDay());
     startDate.setHours(0, 0, 0, 0);
@@ -112,7 +112,7 @@ export const nutritionService = {
     endDate.setHours(23, 59, 59, 999);
 
     const meals = await prisma.meal.findMany({
-      where: { userId, date: { gte: startDate, lte: endDate } },
+      where: { profileId, date: { gte: startDate, lte: endDate } },
       select: { calories: true, protein: true, carbs: true, fat: true, fiber: true },
     });
 
@@ -128,7 +128,7 @@ export const nutritionService = {
   },
 
   // Foods
-  async getFoods(userId?: string, options?: {
+  async getFoods(profileId?: string, options?: {
     search?: string;
     categoryId?: string;
     isCustom?: boolean;
@@ -136,7 +136,7 @@ export const nutritionService = {
     skip?: number;
   }) {
     const where: Prisma.FoodWhereInput = {
-      ...(userId ? { OR: [{ userId }, { userId: null }] } : { userId: null }),
+      ...(profileId ? { OR: [{ profileId }, { profileId: null }, { isVerified: true }] } : { isVerified: true }),
       ...(options?.search ? { name: { contains: options.search } } : {}),
       ...(options?.categoryId ? { categoryId: options.categoryId } : {}),
       ...(options?.isCustom !== undefined ? { isCustom: options.isCustom } : {}),
@@ -162,9 +162,9 @@ export const nutritionService = {
     return prisma.food.findUnique({ where: { barcode } });
   },
 
-  async createFood(userId: string | null, data: Prisma.FoodUncheckedCreateInput) {
+  async createFood(profileId: string | null, data: Prisma.FoodUncheckedCreateInput) {
     return prisma.food.create({
-      data: { ...data, userId: userId ?? undefined },
+      data: { ...data, profileId: profileId ?? undefined },
       include: { category: true },
     });
   },
@@ -190,31 +190,31 @@ export const nutritionService = {
   },
 
   // Food Favorites
-  async getFavorites(userId: string) {
+  async getFavorites(profileId: string) {
     return prisma.foodFavorite.findMany({
-      where: { userId },
+      where: { profileId },
       include: { food: { include: { category: true } } },
       orderBy: { createdAt: 'desc' },
     });
   },
 
-  async addFavorite(userId: string, foodId: string) {
+  async addFavorite(profileId: string, foodId: string) {
     return prisma.foodFavorite.upsert({
-      where: { userId_foodId: { userId, foodId } },
+      where: { profileId_foodId: { profileId, foodId } },
       update: {},
-      create: { userId, foodId },
+      create: { profileId, foodId },
       include: { food: { include: { category: true } } },
     });
   },
 
-  async removeFavorite(userId: string, foodId: string) {
-    return prisma.foodFavorite.delete({ where: { userId_foodId: { userId, foodId } } });
+  async removeFavorite(profileId: string, foodId: string) {
+    return prisma.foodFavorite.delete({ where: { profileId_foodId: { profileId, foodId } } });
   },
 
   // Recipes
-  async getRecipes(userId: string, options?: { take?: number; skip?: number }) {
+  async getRecipes(profileId: string, options?: { take?: number; skip?: number }) {
     return prisma.recipe.findMany({
-      where: { userId },
+      where: { profileId },
       take: options?.take,
       skip: options?.skip,
       orderBy: { createdAt: 'desc' },
@@ -229,9 +229,9 @@ export const nutritionService = {
     });
   },
 
-  async createRecipe(userId: string, data: Prisma.RecipeUncheckedCreateInput) {
+  async createRecipe(profileId: string, data: Prisma.RecipeUncheckedCreateInput) {
     return prisma.recipe.create({
-      data: { ...data, userId },
+      data: { ...data, profileId },
       include: { foods: { include: { food: { include: { category: true } } } } },
     });
   },
@@ -245,7 +245,7 @@ export const nutritionService = {
   },
 
   // Create meal from recipe
-  async createMealFromRecipe(userId: string, recipeId: string, date: Date, servings: number = 1) {
+  async createMealFromRecipe(profileId: string, recipeId: string, date: Date, servings: number = 1) {
     const recipe = await this.getRecipeById(recipeId);
     if (!recipe) throw new Error('Recipe not found');
 
@@ -283,7 +283,7 @@ export const nutritionService = {
 
     return prisma.meal.create({
       data: {
-        userId,
+        profileId,
         name: recipe.name,
         type: 'lunch', // default
         date,
@@ -311,7 +311,7 @@ export const nutritionService = {
   },
 
   // Copy meal from previous day
-  async copyMealFromDate(userId: string, sourceDate: Date, targetDate: Date, mealIds?: string[]) {
+  async copyMealFromDate(profileId: string, sourceDate: Date, targetDate: Date, mealIds?: string[]) {
     const sourceStart = new Date(sourceDate);
     sourceStart.setHours(0, 0, 0, 0);
     const sourceEnd = new Date(sourceDate);
@@ -319,7 +319,7 @@ export const nutritionService = {
 
     const meals = await prisma.meal.findMany({
       where: {
-        userId,
+        profileId,
         date: { gte: sourceStart, lte: sourceEnd },
         ...(mealIds ? { id: { in: mealIds } } : {}),
       },
@@ -330,7 +330,7 @@ export const nutritionService = {
     for (const meal of meals) {
       const newMeal = await prisma.meal.create({
         data: {
-          userId,
+          profileId,
           name: meal.name,
           type: meal.type,
           date: targetDate,
@@ -362,13 +362,13 @@ export const nutritionService = {
   },
 
   // Duplicate meal
-  async duplicateMeal(userId: string, mealId: string, newDate?: Date) {
+  async duplicateMeal(profileId: string, mealId: string, newDate?: Date) {
     const meal = await this.getMealById(mealId);
     if (!meal) throw new Error('Meal not found');
 
     return prisma.meal.create({
       data: {
-        userId,
+        profileId,
         name: meal.name,
         type: meal.type,
         date: newDate ?? new Date(),

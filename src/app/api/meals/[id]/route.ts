@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withUser } from '@/lib/api-utils';
+import { withProfile } from '@/lib/api-utils';
 import { nutritionService } from '@/lib/services';
 import { prisma } from '@/lib/prisma';
 
@@ -7,10 +7,10 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     const { id } = await params;
     const meal = await nutritionService.getMealById(id);
-    if (!meal || meal.userId !== userId) {
+    if (!meal || meal.profileId !== profileId) {
       return NextResponse.json({ error: 'Meal not found' }, { status: 404 });
     }
     return NextResponse.json(meal);
@@ -21,13 +21,13 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     const { id } = await params;
     const body = await request.json();
     const { foods, ...mealData } = body;
 
     const meal = await prisma.meal.findUnique({ where: { id } });
-    if (!meal || meal.userId !== userId) {
+    if (!meal || meal.profileId !== profileId) {
       return NextResponse.json({ error: 'Meal not found' }, { status: 404 });
     }
 
@@ -60,10 +60,10 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     const { id } = await params;
     const meal = await prisma.meal.findUnique({ where: { id } });
-    if (!meal || meal.userId !== userId) {
+    if (!meal || meal.profileId !== profileId) {
       return NextResponse.json({ error: 'Meal not found' }, { status: 404 });
     }
 

@@ -2,33 +2,33 @@ import { prisma } from '@/lib/prisma';
 import type { Prisma } from '@prisma/client';
 
 export const recordService = {
-  async getAll(userId: string, exerciseId?: string) {
+  async getAll(profileId: string, exerciseId?: string) {
     return prisma.personalRecord.findMany({
-      where: { userId, ...(exerciseId ? { exerciseId } : {}) },
+      where: { profileId, ...(exerciseId ? { exerciseId } : {}) },
       orderBy: { date: 'desc' },
       include: { exercise: true, workout: true },
     });
   },
 
-  async getByExercise(userId: string, exerciseId: string) {
+  async getByExercise(profileId: string, exerciseId: string) {
     return prisma.personalRecord.findMany({
-      where: { userId, exerciseId },
+      where: { profileId, exerciseId },
       orderBy: [{ type: 'asc' }, { value: 'desc' }],
       include: { exercise: true, workout: true },
     });
   },
 
-  async getBestByType(userId: string, exerciseId: string, type: string) {
+  async getBestByType(profileId: string, exerciseId: string, type: string) {
     return prisma.personalRecord.findFirst({
-      where: { userId, exerciseId, type },
+      where: { profileId, exerciseId, type },
       orderBy: { value: 'desc' },
       include: { exercise: true, workout: true },
     });
   },
 
-  async create(userId: string, data: Prisma.PersonalRecordUncheckedCreateInput) {
+  async create(profileId: string, data: Prisma.PersonalRecordUncheckedCreateInput) {
     return prisma.personalRecord.create({
-      data: { ...data, userId },
+      data: { ...data, profileId },
       include: { exercise: true, workout: true },
     });
   },
@@ -45,7 +45,7 @@ export const recordService = {
     return prisma.personalRecord.delete({ where: { id } });
   },
 
-  async checkAndUpdatePR(userId: string, workoutId: string, exerciseId: string, sets: Array<{
+  async checkAndUpdatePR(profileId: string, workoutId: string, exerciseId: string, sets: Array<{
     weight: number;
     reps: number;
     rpe?: number;
@@ -57,10 +57,10 @@ export const recordService = {
 
     // Max weight
     const maxWeight = Math.max(...sets.map(s => s.weight));
-    const currentMaxWeight = await this.getBestByType(userId, exerciseId, 'max_weight');
+    const currentMaxWeight = await this.getBestByType(profileId, exerciseId, 'max_weight');
     if (!currentMaxWeight || maxWeight > currentMaxWeight.value) {
-      await this.create(userId, {
-        userId,
+      await this.create(profileId, {
+        profileId,
         exerciseId,
         type: 'max_weight',
         value: maxWeight,
@@ -72,10 +72,10 @@ export const recordService = {
 
     // Max reps (at any weight)
     const maxReps = Math.max(...sets.map(s => s.reps));
-    const currentMaxReps = await this.getBestByType(userId, exerciseId, 'max_reps');
+    const currentMaxReps = await this.getBestByType(profileId, exerciseId, 'max_reps');
     if (!currentMaxReps || maxReps > currentMaxReps.value) {
-      await this.create(userId, {
-        userId,
+      await this.create(profileId, {
+        profileId,
         exerciseId,
         type: 'max_reps',
         value: maxReps,
@@ -87,10 +87,10 @@ export const recordService = {
 
     // Max volume (single set)
     const maxVolume = Math.max(...sets.map(s => s.weight * s.reps));
-    const currentMaxVolume = await this.getBestByType(userId, exerciseId, 'max_volume');
+    const currentMaxVolume = await this.getBestByType(profileId, exerciseId, 'max_volume');
     if (!currentMaxVolume || maxVolume > currentMaxVolume.value) {
-      await this.create(userId, {
-        userId,
+      await this.create(profileId, {
+        profileId,
         exerciseId,
         type: 'max_volume',
         value: maxVolume,

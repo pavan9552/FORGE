@@ -1,35 +1,35 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withUser, DEFAULT_USER_ID } from '@/lib/api-utils';
+import { withProfile, DEFAULT_PROFILE_ID } from '@/lib/api-utils';
 import { workoutSessionService } from '@/lib/services';
 
 export async function GET(request: NextRequest) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     const { searchParams } = new URL(request.url);
     const limit = searchParams.get('limit') ? parseInt(searchParams.get('limit')!) : undefined;
     const status = searchParams.get('status');
     const completed = searchParams.get('completed');
 
-    const where: any = { userId };
+    const where: any = { profileId };
     if (status) where.status = status;
     if (completed !== null) where.completed = completed === 'true';
 
-    const sessions = await workoutSessionService.getAll(userId, { take: limit, where });
+    const sessions = await workoutSessionService.getAll(profileId, { take: limit, where });
     return NextResponse.json(sessions);
   });
 }
 
 export async function POST(request: NextRequest) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     try {
       const body = await request.json();
       const { routineId, exercises, ...sessionData } = body;
 
       let session;
       if (routineId) {
-        const result = await workoutSessionService.startFromRoutine(userId, routineId);
+        const result = await workoutSessionService.startFromRoutine(profileId, routineId);
         session = result.session;
       } else {
-        session = await workoutSessionService.create(userId, {
+        session = await workoutSessionService.create(profileId, {
           ...sessionData,
           exercises: exercises?.map((ex: any, index: number) => ({
             order: ex.order ?? index + 1,

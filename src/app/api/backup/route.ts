@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withUser } from '@/lib/api-utils';
-import { backupService, type ExportData, type BackupOptions } from '@/lib/services/backup';
+import { withProfile } from '@/lib/api-utils';
+import { BackupService, type ExportData, type BackupOptions } from '@/lib/services/backup';
 import { headers } from 'next/headers';
 
 export async function GET(request: NextRequest) {
   headers();
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     try {
       const { searchParams } = new URL(request.url);
       const type = searchParams.get('type') || 'full';
@@ -20,6 +20,7 @@ export async function GET(request: NextRequest) {
         includeSettings: true,
       };
 
+      const backupService = new BackupService(profileId);
       let data: ExportData;
 
       switch (type) {
@@ -55,7 +56,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   headers();
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     try {
       const body = await request.json();
       const { data, options } = body;
@@ -64,6 +65,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Invalid backup data' }, { status: 400 });
       }
 
+      const backupService = new BackupService(profileId);
       const result = await backupService.restoreFull(data, options);
       return NextResponse.json(result);
     } catch (error) {

@@ -1,12 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withUser } from '@/lib/api-utils';
+import { withProfile } from '@/lib/api-utils';
 import { analyticsService } from '@/lib/services/analytics';
-import { headers } from 'next/headers';
 
 export async function GET(request: NextRequest) {
-  // Force dynamic by reading headers
-  headers();
-  return withUser(request, async (userId) => {
+  // Force dynamic by accessing request.url
+  request.url;
+  return withProfile(request, async (profileId) => {
     try {
       const { searchParams } = new URL(request.url);
       const metric = searchParams.get('metric') || 'weight';
@@ -22,7 +21,7 @@ export async function GET(request: NextRequest) {
         );
       }
 
-      const data = await analyticsService.getChartData(userId, metric, range, customStart, customEnd);
+      const data = await analyticsService.getChartData(profileId, metric, range, customStart, customEnd);
       return NextResponse.json({ metric, range, data });
     } catch (error) {
       console.error('Error fetching chart data:', error);

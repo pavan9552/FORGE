@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withUser, DEFAULT_USER_ID } from '@/lib/api-utils';
+import { withProfile, DEFAULT_PROFILE_ID } from '@/lib/api-utils';
 import { workoutSessionService } from '@/lib/services';
 import { prisma } from '@/lib/prisma';
 
@@ -7,10 +7,10 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     const { id } = await params;
     const session = await workoutSessionService.getById(id);
-    if (!session || session.userId !== userId) {
+    if (!session || session.profileId !== profileId) {
       return NextResponse.json({ error: 'Session not found' }, { status: 404 });
     }
 
@@ -20,7 +20,7 @@ export async function GET(
 
     const previousSessions = await prisma.workoutSession.findMany({
       where: {
-        userId,
+        profileId,
         completed: true,
         id: { not: id },
         ...(routineId ? { routineId } : {}),

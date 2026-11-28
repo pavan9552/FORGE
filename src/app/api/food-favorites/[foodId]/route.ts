@@ -1,15 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withUser } from '@/lib/api-utils';
+import { withProfile } from '@/lib/api-utils';
 import { nutritionService } from '@/lib/services';
 
 export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ foodId: string }> }
 ) {
-  return withUser(request, async (userId) => {
+  return withProfile(request, async (profileId) => {
     try {
       const { foodId } = await params;
-      await nutritionService.removeFavorite(userId, foodId);
+      await nutritionService.removeFavorite(profileId, foodId);
       return NextResponse.json({ success: true });
     } catch (error) {
       console.error('Error removing favorite:', error);

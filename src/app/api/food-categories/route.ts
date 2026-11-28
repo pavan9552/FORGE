@@ -1,17 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withUser } from '@/lib/api-utils';
+import { withProfile } from '@/lib/api-utils';
 import { nutritionService } from '@/lib/services';
 import { prisma } from '@/lib/prisma';
 
 export async function GET(request: NextRequest) {
-  return withUser(request, async () => {
+  return withProfile(request, async () => {
     const categories = await nutritionService.getCategories();
     return NextResponse.json(categories);
   });
 }
 
 export async function POST(request: NextRequest) {
-  return withUser(request, async () => {
+  return withProfile(request, async () => {
     try {
       const body = await request.json();
       const category = await nutritionService.createCategory(body);
