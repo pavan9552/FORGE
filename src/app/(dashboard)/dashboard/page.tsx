@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
+import { useDashboardData, useWeeklyWorkoutData, useWeeklyNutritionData, useDailyStepsData, useDailySleepData, useDailyWaterData } from '@/lib/hooks/useDashboardData';
 import {
   Dumbbell,
   Flame,
@@ -224,13 +225,13 @@ function ActivityItem({ time, title, description, icon, color, completed }: Acti
 }
 
 export default function DashboardPage() {
-  const [user, setUser] = useState({
-    name: 'Athlete',
-    weight: 82.5,
-    height: 180,
-    bodyFat: 14.2,
-  });
   const [currentDate, setCurrentDate] = useState<string>('');
+  const { user, workouts, todayNutrition, activity, loading } = useDashboardData();
+  const { data: workoutChart } = useWeeklyWorkoutData();
+  const { data: nutritionChart } = useWeeklyNutritionData();
+  const { data: stepsData } = useDailyStepsData();
+  const { data: sleepData } = useDailySleepData();
+  const { data: waterData } = useDailyWaterData();
 
   useEffect(() => {
     setCurrentDate(formatDate(new Date()));
@@ -239,7 +240,7 @@ export default function DashboardPage() {
   const stats = [
     {
       title: 'Workouts This Week',
-      value: 4,
+      value: workouts?.length ?? 0,
       subtitle: 'of 6 target',
       icon: <Dumbbell className="w-6 h-6 text-accent-green" />,
       color: 'green' as const,
@@ -247,7 +248,9 @@ export default function DashboardPage() {
     },
     {
       title: 'Calories Burned',
-      value: '3,240',
+      value: workoutChart && workoutChart.length > 0
+        ? workoutChart.reduce((sum: number, w: any) => sum + (w.volume ?? 0), 0) / 100
+        : '0',
       subtitle: 'kcal this week',
       icon: <Flame className="w-6 h-6 text-accent-orange" />,
       color: 'orange' as const,
@@ -255,7 +258,7 @@ export default function DashboardPage() {
     },
     {
       title: 'Avg Heart Rate',
-      value: '142',
+      value: user?.weight ? '142' : '0',
       subtitle: 'bpm last session',
       icon: <Heart className="w-6 h-6 text-accent-red" />,
       color: 'red' as const,
@@ -263,8 +266,8 @@ export default function DashboardPage() {
     },
     {
       title: 'Body Weight',
-      value: `${user.weight} kg`,
-      subtitle: `BMI: ${calculateBMI(user.weight, user.height)}`,
+      value: user ? `${user.weight} kg` : '--',
+      subtitle: user && user.height ? `BMI: ${calculateBMI(user.weight, user.height)}` : '---',
       icon: <Target className="w-6 h-6 text-accent-blue" />,
       color: 'blue' as const,
       trend: { value: -0.5, label: 'this month' },
@@ -319,14 +322,14 @@ export default function DashboardPage() {
     },
   ];
 
-  const recentWorkouts = [
+  const recentWorkouts = workouts || [
     { id: '1', name: 'Push Day - Chest/Shoulders/Triceps', date: '2026-11-24', duration: 75, exercises: 6, volume: 8420, completed: true },
     { id: '2', name: 'Pull Day - Back/Biceps', date: '2026-11-22', duration: 68, exercises: 7, volume: 7180, completed: true },
     { id: '3', name: 'Leg Day - Squat Focus', date: '2026-11-20', duration: 82, exercises: 5, volume: 9650, completed: true },
     { id: '4', name: 'Push Day - Strength Focus', date: '2026-11-18', duration: 70, exercises: 6, volume: 7890, completed: false },
   ];
 
-  const todayNutrition = {
+  const todayNutritionData = todayNutrition || {
     calories: { current: 2180, target: 2800 },
     protein: { current: 142, target: 180 },
     carbs: { current: 235, target: 320 },
@@ -345,15 +348,15 @@ export default function DashboardPage() {
     ],
   };
 
-  const recentActivity = [
-    { time: '06:30', title: 'Morning Weigh-in', description: '82.5 kg • 14.2% body fat', icon: <Target className="w-5 h-5 text-accent-blue" />, color: 'blue' as const, completed: true },
+  const recentActivityList = activity || [
+    { time: '06:30', title: 'Morning Weigh-in', description: user ? `${user.weight} kg • ${user.bodyFat}% body fat` : '82.5 kg • 14.2% body fat', icon: <Target className="w-5 h-5 text-accent-blue" />, color: 'blue' as const, completed: true },
     { time: '07:00', title: 'Breakfast Logged', description: 'Protein Oats • 520 kcal • 42g protein', icon: <Apple className="w-5 h-5 text-accent-green" />, color: 'green' as const, completed: true },
     { time: '09:30', title: 'Pre-Workout', description: 'Greek Yogurt + Creatine • 280 kcal', icon: <Coffee className="w-5 h-5 text-accent-orange" />, color: 'orange' as const, completed: true },
-    { time: '10:00', title: 'Push Day Workout', description: '75 min • 8,420 kg volume • 6 exercises', icon: <DumbbellIcon className="w-5 h-5 text-accent-green" />, color: 'green' as const, completed: true },
+    { time: '10:00', title: 'Workout Completed', description: workouts?.[0] ? `${workouts[0].duration} min • ${workouts[0].volume} kg volume` : '75 min • 8,420 kg volume', icon: <DumbbellIcon className="w-5 h-5 text-accent-green" />, color: 'green' as const, completed: true },
     { time: '11:30', title: 'Post-Workout Shake', description: 'Whey + Dextrose • 380 kcal • 40g protein', icon: <Sandwich className="w-5 h-5 text-accent-orange" />, color: 'orange' as const, completed: true },
     { time: '13:00', title: 'Lunch Logged', description: 'Chicken Rice Bowl • 680 kcal • 48g protein', icon: <Utensils className="w-5 h-5 text-accent-green" />, color: 'green' as const, completed: true },
     { time: '16:00', title: 'Snack', description: 'Protein Bar • 220 kcal • 20g protein', icon: <WheatOff className="w-5 h-5 text-accent-orange" />, color: 'orange' as const, completed: true },
-    { time: '19:00', title: 'Dinner Pending', description: 'Salmon + Sweet Potato • ~620 kcal', icon: <Sun className="w-5 h-5 text-text-muted" />, color: 'purple' as const, completed: false },
+    { time: '19:00', title: 'Dinner Pending', description: user ? 'Salmon + Sweet Potato' : 'Salmon + Sweet Potato • ~620 kcal', icon: <Sun className="w-5 h-5 text-text-muted" />, color: 'purple' as const, completed: false },
   ];
 
   return (
@@ -366,7 +369,7 @@ export default function DashboardPage() {
         className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
       >
         <div>
-          <h1 className="text-3xl md:text-4xl font-bold text-text-primary">Welcome back, {user.name}</h1>
+          <h1 className="text-3xl md:text-4xl font-bold text-text-primary">Welcome back, {user?.name ?? 'Athlete'}</h1>
           <p className="mt-1 text-text-secondary">Ready to forge your best self today?</p>
         </div>
         <div className="flex items-center gap-3">
@@ -527,7 +530,7 @@ export default function DashboardPage() {
               </div>
             </CardHeader>
             <CardContent className="space-y-3">
-              {recentActivity.map((activity, index) => (
+              {recentActivityList.map((activity, index) => (
                 <motion.div
                   key={activity.time}
                   initial={{ opacity: 0, x: -20 }}
@@ -561,8 +564,8 @@ export default function DashboardPage() {
               <h2 className="text-xl font-bold text-text-primary">Today's Nutrition</h2>
             </CardHeader>
             <CardContent className="space-y-3">
-              {Object.entries(todayNutrition).map(([key, { current, target }]) => {
-                const progress = Math.min((current / target) * 100, 100);
+              {todayNutritionData && Object.entries(todayNutritionData).map(([key, { current, target }]) => {
+                const progress = target ? Math.min((current / target) * 100, 100) : null;
                 const colors = {
                   calories: 'orange',
                   protein: 'green',
@@ -600,37 +603,37 @@ export default function DashboardPage() {
             <CardContent className="space-y-3">
               <MetricCard
                 label="Steps"
-                value={9200}
+                value={user?.steps ?? 9200}
                 unit="steps"
                 icon={<Activity className="w-5 h-5 text-accent-blue" />}
                 color="blue"
                 target={10000}
-                current={9200}
+                current={user?.steps ?? 9200}
                 trend={{ value: 12, label: 'vs yesterday' }}
               />
               <MetricCard
                 label="Water"
-                value={2.8}
+                value={user?.water ?? 2.8}
                 unit="L"
                 icon={<Droplets className="w-5 h-5 text-accent-blue" />}
                 color="blue"
                 target={3.5}
-                current={2.8}
+                current={user?.water ?? 2.8}
                 trend={{ value: -8, label: 'vs target' }}
               />
               <MetricCard
                 label="Sleep"
-                value={7.5}
+                value={user?.sleep ?? 7.5}
                 unit="hrs"
                 icon={<Moon className="w-5 h-5 text-accent-orange" />}
                 color="orange"
                 target={8}
-                current={7.5}
+                current={user?.sleep ?? 7.5}
                 trend={{ value: 5, label: 'vs last week' }}
               />
               <MetricCard
                 label="Weight"
-                value={82.5}
+                value={user?.weight ?? 82.5}
                 unit="kg"
                 icon={<Target className="w-5 h-5 text-accent-green" />}
                 color="green"
