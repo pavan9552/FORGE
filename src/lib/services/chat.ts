@@ -8,7 +8,7 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   timestamp: Date;
-  type?: 'text' | 'confirmation' | 'exercise' | 'nutrition' | 'workout_summary' | 'progress_insight';
+  type?: 'text' | 'confirmation' | 'exercise' | 'nutrition' | 'workout_summary' | 'progress_insight' | 'correction_confirm';
   metadata?: Record<string, unknown>;
 }
 
@@ -323,8 +323,8 @@ function parseWeightReps(input: string): Array<{ weight: number; reps: number; r
   // Track weights that have been matched by multi-rep patterns to avoid duplicate single-set matches
   const matchedWeights = new Set<number>();
 
-  // Match: "100kg for 5 reps" or "100kg 5 reps" - weight followed by "for" and reps
-  const weightForRepsPattern = /(\d+(?:\.\d+)?)\s*(?:kg|kgs|kilos?|lbs?|pounds?)?\s*(?:for|x|×)?\s*(\d+)\s*reps?/gi;
+  // Match: "100kg for 5" or "100kg x 5" - weight followed by "for" or "x" and single rep number
+  const weightForRepsPattern = /(\d+(?:\.\d+)?)\s*(?:kg|kgs|kilos?|lbs?|pounds?)?\s*(?:for|x|×)\s*(\d+)/gi;
   let match;
   while ((match = weightForRepsPattern.exec(input)) !== null) {
     const weight = parseFloat(match[1]);
@@ -525,7 +525,7 @@ export async function parseWorkoutMessage(userInput: string, exercises: Array<{ 
 
 // Parse a full workout with multiple exercises from a natural language message
 export async function parseFullWorkoutMessage(userInput: string, exercises: Array<{ id: string; name: string; category: string; muscleGroup: string[]; equipment: string; synonyms: string[] }>): Promise<ParsedFullWorkout | null> {
-  const input = normalizeText(userInput);
+  const input = userInput; // Don't normalize - parseWeightReps needs original format
 
   // Detect workout type
   let workoutType: string | undefined;
@@ -538,9 +538,11 @@ export async function parseFullWorkoutMessage(userInput: string, exercises: Arra
     'lower': ['lower body', 'lowerbody', 'lower workout'],
   };
 
+  const normalizedInput = normalizeText(input);
+
   for (const [type, patterns] of Object.entries(typePatterns)) {
     for (const pattern of patterns) {
-      if (input.includes(pattern)) {
+      if (normalizedInput.includes(pattern)) {
         workoutType = type;
         break;
       }
@@ -550,7 +552,7 @@ export async function parseFullWorkoutMessage(userInput: string, exercises: Arra
 
   // Split message into exercise segments
   // Look for patterns like "bench press 60kg x 10" followed by another exercise
-  const exerciseSegments = splitIntoExerciseSegments(input, exercises);
+  const exerciseSegments = splitIntoExerciseSegments(normalizedInput, exercises);
 
   const parsedExercises: ParsedFullWorkout['exercises'] = [];
 
@@ -558,7 +560,11 @@ export async function parseFullWorkoutMessage(userInput: string, exercises: Arra
     const exerciseMatch = await identifyExercise(segment, exercises);
     if (!exerciseMatch || exerciseMatch.confidence < 0.3) continue;
 
-    const sets = parseWeightReps(segment);
+    // Parse weight/reps using original input to preserve "for" keyword
+    // Extract the data portion from the segment
+    const dataMatch = segment.match(new RegExp(exerciseMatch.exerciseName + '\\s+(.+)', 'i'));
+    const dataString = dataMatch ? dataMatch[1] : segment;
+    const sets = parseWeightReps(dataString);
 
     // Check for incomplete data
     const missingFields: string[] = [];
@@ -648,10 +654,33 @@ function splitIntoExerciseSegments(input: string, exercises: Array<{ id: string;
     lastIndex = match.index + fullMatch.length;
   }
 
-  // Add remaining text
-  const remaining = input.slice(lastIndex).trim();
-  if (remaining.length > 5) {
-    segments.push(remaining);
+  // Also try the second pattern
+  if (segments.length === 0) {
+    lastIndex = 0;
+    while ((match = exerciseDataPattern2.exec(input)) !== null) {
+      const fullMatch = match[0];
+      const exerciseName = match[1].trim();
+      const data = match[2].trim();
+
+      const beforeText = input.slice(lastIndex, match.index).trim();
+      if (beforeText.length > 10 && !segments.some(s => s.includes(beforeText))) {
+        segments.push(beforeText);
+      }
+
+      segments.push(`${exerciseName} ${data}`);
+      lastIndex = match.index + fullMatch.length;
+    }
+
+    const remaining = input.slice(lastIndex).trim();
+    if (remaining.length > 5) {
+      segments.push(remaining);
+    }
+  } else {
+    // Add remaining text
+    const remaining = input.slice(lastIndex).trim();
+    if (remaining.length > 5) {
+      segments.push(remaining);
+    }
   }
 
   // If no segments found via pattern, try splitting by common separators
@@ -800,6 +829,79 @@ export async function parseNutritionMessage(userInput: string, foods: Array<{ id
   };
 }
 
+// Parse workout correction messages
+interface WorkoutCorrection {
+  exerciseName: string;
+  field: 'weight' | 'reps' | 'set';
+  oldValue: number;
+  newValue: number;
+  setIndex?: number;
+  description: string;
+  [key: string]: unknown;
+}
+
+function parseWorkoutCorrection(userInput: string, context: ChatContext): WorkoutCorrection | null {
+  const input = userInput.toLowerCase();
+
+  // Pattern: "I meant X, not Y" or "I meant X kg, not Y"
+  const notPattern = /(?:meant|changed? to)\s+(\d+(?:\.\d+)?)\s*(?:kg|kgs|lbs|pounds?)?\s*,?\s*not\s+(\d+(?:\.\d+)?)\s*(?:kg|kgs|lbs|pounds?)?/;
+  const match = input.match(notPattern);
+  if (match) {
+    const [_, newValueStr, oldValueStr] = match;
+    const newValue = parseFloat(newValueStr);
+    const oldValue = parseFloat(oldValueStr);
+
+    // Try to identify the exercise from context
+    const exerciseMatch = identifyExerciseFromContext(input, context.exercises);
+    if (exerciseMatch) {
+      return {
+        exerciseName: exerciseMatch.exerciseName,
+        field: 'weight',
+        oldValue,
+        newValue,
+        description: `Weight ${oldValue}kg → ${newValue}kg`,
+      };
+    }
+  }
+
+  // Pattern: "Change set 2 to 11 reps" or "Set 2 was 10 reps, make it 11"
+  const setChangePattern = /(?:change\s+)?set\s+(\d+)\s+(?:to|took|was)\s+(\d+)\s*(?:reps?)?/;
+  const setMatch = input.match(setChangePattern);
+  if (setMatch) {
+    const setIndex = parseInt(setMatch[1], 10) - 1;
+    const newReps = parseInt(setMatch[2], 10);
+
+    const exerciseMatch = identifyExerciseFromContext(input, context.exercises);
+    if (exerciseMatch) {
+      return {
+        exerciseName: exerciseMatch.exerciseName,
+        field: 'reps',
+        oldValue: 0,
+        newValue: newReps,
+        setIndex,
+        description: `Set ${setIndex + 1} reps → ${newReps}`,
+      };
+    }
+  }
+
+  return null;
+}
+
+function identifyExerciseFromContext(input: string, exercises: Array<{ id: string; name: string; category: string; muscleGroup: string[]; equipment: string; synonyms: string[] }>): { exerciseId: string; exerciseName: string; confidence: number } | null {
+  // Simple matching based on known exercises in context
+  for (const ex of exercises) {
+    if (input.includes(ex.name.toLowerCase())) {
+      return { exerciseId: ex.id, exerciseName: ex.name, confidence: 1 };
+    }
+    for (const syn of ex.synonyms) {
+      if (input.includes(syn.toLowerCase())) {
+        return { exerciseId: ex.id, exerciseName: ex.name, confidence: 0.8 };
+      }
+    }
+  }
+  return null;
+}
+
 function detectIntent(userInput: string): string {
   const input = normalizeText(userInput);
 
@@ -810,10 +912,20 @@ function detectIntent(userInput: string): string {
     return 'generate_video';
   }
 
+  // Workout correction requests (e.g., "I meant 22.5kg, not 20kg")
+  const correctionPatterns = [
+    /(meant|changed? to|update|modify|edit|correct)\s+(weight|reps?|set)/i,
+    /(change|edit|modify)\s+(the\s+)?(weight|reps?|set)/i,
+  ];
+  if (correctionPatterns.some(p => p.test(input)) ||
+      /not\s+\d+(?:\.\d+)?\s*(?:kg|kgs|lbs|pounds?)\b/i.test(input)) {
+    return 'workout_correction';
+  }
+
   // Workout logging
   if (/(today|just|did|completed|finished).*?(workout|exercise|set|rep|weight|lift|press|squat|deadlift|row|pull|push|curl)/.test(input) ||
       /(?:^|\s)(did|completed|finished|logged)\s+(?:my\s+)?(?:workout|exercise)/.test(input) ||
-      /\d+\s*(?:kg|kgs|lbs|pounds?)\s*[x×]\s*\d+/.test(input) ||
+      /\d+\s*(?:kg|kgs|lbs|pounds?)\s*(?:[x×]|for)\s*\d+/.test(input) ||
       /\d+\s*(?:sets?|reps?)/.test(input)) {
     return 'log_workout';
   }
@@ -1188,6 +1300,36 @@ export async function generateResponse(
       };
     }
 
+    case 'workout_correction': {
+      // Parse correction messages like "I meant 95kg, not 100kg" or "Change set 2 to 11 reps"
+      const correction = parseWorkoutCorrection(userInput, context);
+      if (correction) {
+        return {
+          message: `Update **${correction.exerciseName}** - ${correction.description}`,
+          type: 'correction_confirm',
+          metadata: { correction },
+          confirmationCard: {
+            title: 'Confirm Correction',
+            data: {
+              exercise: correction.exerciseName,
+              field: correction.field,
+              oldValue: correction.oldValue,
+              newValue: correction.newValue,
+              setIndex: correction.setIndex,
+            },
+            actions: [
+              { label: 'Apply Change', action: 'apply_correction', data: correction },
+              { label: 'Cancel', action: 'cancel', data: {} },
+            ],
+          },
+        };
+      }
+      return {
+        message: "I'm not sure what correction you'd like to make. Try saying something like: 'I meant 95kg, not 100kg' or 'Change set 2 to 11 reps'.",
+        type: 'text',
+      };
+    }
+
     default: {
       const responses = [
         "I'm here to help with your fitness journey! You can ask me to log workouts, track nutrition, check progress, get exercise guidance, or generate exercise videos.",
@@ -1488,6 +1630,62 @@ export async function executeConfirmation(
           type: 'edit_full_workout',
           metadata: { parsedFullWorkout: parsed },
         };
+      }
+
+      case 'apply_correction': {
+        // Apply a workout correction
+        const correction = data.correction as WorkoutCorrection;
+
+        // Find the most recent workout session for this exercise
+        const recentSession = await prisma.workoutSession.findFirst({
+          where: { profileId, status: 'completed' },
+          orderBy: { endTime: 'desc' },
+          include: {
+            exercises: {
+              include: { sets: true },
+              orderBy: { order: 'asc' },
+            },
+          },
+        });
+
+        if (!recentSession) {
+          return { success: false, message: 'No recent workout to correct.' };
+        }
+
+        // Find the exercise in the session
+        const sessionExercise = recentSession.exercises.find(e =>
+          e.exerciseId === `exercise-${correction.exerciseName.toLowerCase().replace(/\s+/g, '-')}` ||
+          e.exerciseId.includes(correction.exerciseName.toLowerCase().replace(/\s+/g, '-'))
+        );
+
+        if (!sessionExercise) {
+          return { success: false, message: `Exercise ${correction.exerciseName} not found in recent workout.` };
+        }
+
+        // Apply the correction
+        if (correction.setIndex !== undefined && correction.field === 'reps') {
+          const set = sessionExercise.sets[correction.setIndex];
+          if (set) {
+            await prisma.workoutSet.update({
+              where: { id: set.id },
+              data: { reps: correction.newValue },
+            });
+            return { success: true, message: `✅ Updated **Set ${correction.setIndex + 1} reps** to ${correction.newValue} for ${correction.exerciseName}.` };
+          }
+        }
+
+        // For weight correction, update the most recent incomplete set or create a new one
+        const incompleteSet = sessionExercise.sets.find(s => s.completed && s.weight > 0 && s.reps > 0);
+        if (!incompleteSet) {
+          return { success: false, message: 'No sets to correct in the recent workout.' };
+        }
+
+        await prisma.workoutSet.update({
+          where: { id: incompleteSet.id },
+          data: { weight: correction.newValue },
+        });
+
+        return { success: true, message: `✅ Updated **weight** to ${correction.newValue}kg for ${correction.exerciseName}.` };
       }
 
       default:

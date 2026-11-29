@@ -1,8 +1,107 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Send, X, Edit, Trash2, Check, Loader2, Sparkles, Dumbbell, Utensils, Droplets, Footprints, Moon, Scale, Target, MessageSquare, ChevronDown, ChevronUp, Plus, Minus, Save, AlertTriangle } from 'lucide-react';
+import { Send, X, Edit, Trash2, Check, Loader2, Sparkles, Dumbbell, Utensils, Droplets, Footprints, Moon, Scale, Target, MessageSquare, ChevronDown, ChevronUp, Plus, Minus, Save, AlertTriangle, Mic, MicOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
+
+// Type definitions for Web Speech API
+interface SpeechRecognitionEvent extends Event {
+  results: SpeechRecognitionResultList;
+}
+
+interface SpeechRecognitionResultList {
+  length: number;
+  item(index: number): SpeechRecognitionResult;
+  [index: number]: SpeechRecognitionResult;
+}
+
+interface SpeechRecognitionResult {
+  length: number;
+  item(index: number): SpeechRecognitionAlternative;
+  isFinal: boolean;
+  [index: number]: SpeechRecognitionAlternative;
+}
+
+interface SpeechRecognitionAlternative {
+  transcript: string;
+  confidence: number;
+}
+
+interface SpeechRecognitionStatic {
+  new(): SpeechRecognition;
+  prototype: SpeechRecognition;
+}
+
+interface SpeechRecognition {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onresult: ((event: SpeechRecognitionEvent) => void) | null;
+  onerror: ((event: Event) => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+  abort(): void;
+}
+
+declare global {
+  interface Window {
+    SpeechRecognition: SpeechRecognitionStatic;
+    webkitSpeechRecognition: SpeechRecognitionStatic;
+  }
+}
+
+// Voice recognition hook
+function useVoiceRecognition() {
+  const [isListening, setIsListening] = useState(false);
+  const [voiceTranscript, setVoiceTranscript] = useState('');
+  const [recognition, setRecognition] = useState<SpeechRecognition | null>(null);
+
+  useEffect(() => {
+    // Check if Web Speech API is available
+    const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognitionAPI) return;
+
+    const recognitionInstance = new SpeechRecognitionAPI();
+    recognitionInstance.continuous = false;
+    recognitionInstance.interimResults = true;
+    recognitionInstance.lang = 'en-US';
+
+    recognitionInstance.onresult = (event: SpeechRecognitionEvent) => {
+      const last = event.results[event.results.length - 1];
+      const text = last[0]?.transcript || '';
+      setVoiceTranscript(text);
+
+      if (last.isFinal) {
+        setIsListening(false);
+      }
+    };
+
+    recognitionInstance.onerror = () => {
+      setIsListening(false);
+      setVoiceTranscript('');
+    };
+
+    setRecognition(recognitionInstance);
+
+    return () => {
+      recognitionInstance?.abort();
+    };
+  }, []);
+
+  const startListening = () => {
+    setVoiceTranscript('');
+    setIsListening(true);
+    recognition?.start();
+  };
+
+  const stopListening = () => {
+    setIsListening(false);
+    recognition?.stop();
+  };
+
+  return { isListening, transcript: voiceTranscript, startListening, stopListening };
+}
 
 interface ParsedFullWorkout {
   workoutType?: string;
@@ -718,6 +817,26 @@ export function ChatInterface() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
+  // Voice recognition support
+  const { isListening, transcript, startListening, stopListening } = useVoiceRecognition();
+
+  // Sync transcript to input (when listening stops, transcript is finalized)
+  useEffect(() => {
+    if (!isListening && transcript.trim()) {
+      setInput(prev => prev + transcript.trim() + ' ');
+    }
+  }, [isListening, transcript]);
+
+  // Focus textarea when user clicks the mic button
+  const handleMicClick = () => {
+    if (!isListening) {
+      startListening();
+      textareaRef.current?.focus();
+    } else {
+      stopListening();
+    }
+  };
+
   const scrollToBottom = useCallback(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
@@ -933,6 +1052,23 @@ export function ChatInterface() {
       {/* Input */}
       <div className="p-4 border-t border-border-primary bg-bg-secondary">
         <div className="flex items-end gap-3">
+          {/* Voice Input Button */}
+          <button
+            onClick={handleMicClick}
+            disabled={isLoading}
+            className={cn(
+              'p-3 rounded-xl transition-all duration-200 flex-shrink-0',
+              isListening
+                ? 'bg-red-500/20 border border-red-500/50 text-red-400'
+                : 'bg-bg-tertiary border border-border-primary text-text-secondary hover:bg-border-primary',
+              isLoading && 'opacity-50 cursor-not-allowed'
+            )}
+            aria-label={isListening ? 'Stop listening' : 'Start voice input'}
+            title="Voice input (requires microphone permission)"
+          >
+            {isListening ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
+          </button>
+
           <div className="relative flex-1">
             <textarea
               ref={textareaRef}

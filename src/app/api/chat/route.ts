@@ -9,7 +9,7 @@ export async function POST(request: NextRequest) {
   return withProfile(request, async (profileId) => {
     try {
       const body = await request.json();
-      const { message, action, data, history } = body;
+      const { message, action, data } = body;
 
       // Get profile context
       const context = await getChatContext(profileId);
@@ -19,7 +19,7 @@ export async function POST(request: NextRequest) {
         const result = await executeConfirmation(action, data, profileId);
 
         // Handle edit actions that return data for UI editing
-        if (result.type === 'edit_full_workout') {
+        if (result.type === 'edit_full_workout' || result.type === 'correction_confirm') {
           return NextResponse.json({
             success: result.success,
             message: result.message,
