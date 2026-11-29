@@ -335,17 +335,14 @@ function AnimationController({
 }
 
 // Camera controller with preset angles
-function CameraController({
+function CameraUpdater({
   cameraAngles,
   activeAngleId,
-  onAngleChange,
 }: {
   cameraAngles: ExerciseAnimation['cameraAngles'];
   activeAngleId: string;
-  onAngleChange: (id: string) => void;
 }) {
   const { camera, controls } = useThree();
-
   const activeAngle = cameraAngles.find(a => a.id === activeAngleId) || cameraAngles[0];
 
   useFrame(() => {
@@ -363,6 +360,18 @@ function CameraController({
     }
   });
 
+  return null;
+}
+
+function CameraUI({
+  cameraAngles,
+  activeAngleId,
+  onAngleChange,
+}: {
+  cameraAngles: ExerciseAnimation['cameraAngles'];
+  activeAngleId: string;
+  onAngleChange: (id: string) => void;
+}) {
   return (
     <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex gap-2 z-10">
       {cameraAngles.map((angle) => (
@@ -854,6 +863,18 @@ export function Exercise3DViewer({ exerciseName, className, modelPath, onVideoGe
   const [recordedChunks, setRecordedChunks] = useState<Blob[]>([]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const recordingIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [webglSupported, setWebglSupported] = useState<boolean | null>(null);
+
+  // Check WebGL support
+  useEffect(() => {
+    try {
+      const canvas = document.createElement('canvas');
+      const gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+      setWebglSupported(!!gl);
+    } catch {
+      setWebglSupported(false);
+    }
+  }, []);
 
   // Handle frame updates
   const handleFrameUpdate = useCallback((newProgress: number) => {
@@ -970,6 +991,14 @@ export function Exercise3DViewer({ exerciseName, className, modelPath, onVideoGe
     );
   }
 
+  if (webglSupported === false) {
+    return (
+      <div className={cn('flex items-center justify-center h-[600px] bg-slate-900 rounded-xl border border-slate-800 p-8 text-center', className)}>
+        <p className="text-slate-400">3D rendering is not supported in this environment.</p>
+      </div>
+    );
+  }
+
   return (
     <div className={cn('relative w-full h-[600px] bg-slate-950 rounded-xl overflow-hidden', className)}>
       <Canvas
@@ -1001,11 +1030,12 @@ export function Exercise3DViewer({ exerciseName, className, modelPath, onVideoGe
           />
         )}
         <OrbitControls enablePan={false} enableZoom={true} />
+        <CameraUpdater cameraAngles={animation.cameraAngles} activeAngleId={activeCameraAngle} />
       </Canvas>
 
       {/* Overlays */}
       <ExerciseInfoPanel animation={animation} />
-      <CameraController
+      <CameraUI
         cameraAngles={animation.cameraAngles}
         activeAngleId={activeCameraAngle}
         onAngleChange={setActiveCameraAngle}

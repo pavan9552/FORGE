@@ -34,9 +34,9 @@ const TimerIcon = () => (
 
 function FeatureCard({ icon, title, description }: { icon: React.ReactNode; title: string; description: string }) {
   return (
-    <div className="bg-slate-800/50 border border-slate-700 rounded-xl p-4">
-      <div className="text-emerald-400 mb-2">{icon}</div>
-      <h4 className="font-semibold text-white text-sm">{title}</h4>
+    <div className="bg-slate-800/50 border border-slate-700 rounded-xl p-4 min-w-0 flex flex-col">
+      <div className="text-emerald-400 mb-2 flex-shrink-0">{icon}</div>
+      <h4 className="font-semibold text-white text-sm truncate">{title}</h4>
       <p className="text-xs text-slate-400 mt-1">{description}</p>
     </div>
   );
@@ -44,16 +44,16 @@ function FeatureCard({ icon, title, description }: { icon: React.ReactNode; titl
 
 function EmptyState() {
   return (
-    <div className="bg-slate-900/50 border border-slate-800 rounded-2xl p-12 text-center">
+    <div className="w-full bg-slate-900/50 border border-slate-800 rounded-2xl p-8 sm:p-12 text-center">
       <div className="w-20 h-20 rounded-2xl bg-emerald-500/10 flex items-center justify-center mx-auto mb-6">
         <Video className="w-10 h-10 text-emerald-400" />
       </div>
       <h2 className="text-2xl font-bold text-white mb-2">Select an Exercise</h2>
-      <p className="text-slate-400 max-w-md mx-auto">
+      <p className="text-slate-400 max-w-lg mx-auto text-balance">
         Choose an exercise from the sidebar to generate a 3D animated video demonstration
         with procedural skeletal animation, muscle highlighting, and multiple camera angles.
       </p>
-      <div className="mt-8 grid grid-cols-3 gap-4 max-w-2xl mx-auto text-left">
+      <div className="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-4 max-w-2xl mx-auto text-left">
         <FeatureCard
           icon={<Video className="w-6 h-6" />}
           title="Procedural Animation"
@@ -313,7 +313,7 @@ export default function ExerciseVideoPage() {
       </header>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="grid gap-8 lg:grid-cols-4">
+        <div className="grid gap-8 grid-cols-1 lg:grid-cols-4">
           {/* Sidebar - Exercise List */}
           <aside className="lg:col-span-1">
             <div className="bg-slate-900/50 border border-slate-800 rounded-2xl p-4 sticky top-24 h-fit max-h-[calc(100vh-8rem)] overflow-y-auto">
@@ -400,7 +400,7 @@ export default function ExerciseVideoPage() {
           </aside>
 
           {/* Main Content - 3D Viewer */}
-          <div className="lg:col-span-3">
+          <div className="lg:col-span-3 w-full">
             {selectedExercise ? (
               <>
                 {(generatedVideo || videoUrl) && (

@@ -56,10 +56,10 @@ function WeightChart() {
           {(() => {
             const lines: React.ReactElement[] = [];
             [20, 40, 60, 80, 100, 120, 140, 160, 180].forEach((y) => {
-              lines.push(<line key={y} x1="50" y1={y} x2="350" y2={y} />);
+              lines.push(<line key={`h-${y}`} x1="50" y1={y} x2="350" y2={y} />);
             });
             [100, 150, 200, 250, 300].forEach((x) => {
-              lines.push(<line key={x} x1={x} y1="20" x2={x} y2="180" />);
+              lines.push(<line key={`v-${x}`} x1={x} y1="20" x2={x} y2="180" />);
             });
             return lines;
           })()}
@@ -118,10 +118,10 @@ function BodyFatChart() {
           {(() => {
             const lines: React.ReactElement[] = [];
             [20, 40, 60, 80, 100, 120, 140, 160, 180].forEach((y) => {
-              lines.push(<line key={y} x1="50" y1={y} x2="350" y2={y} />);
+              lines.push(<line key={`h-${y}`} x1="50" y1={y} x2="350" y2={y} />);
             });
             [100, 150, 200, 250, 300].forEach((x) => {
-              lines.push(<line key={x} x1={x} y1="20" x2={x} y2="180" />);
+              lines.push(<line key={`v-${x}`} x1={x} y1="20" x2={x} y2="180" />);
             });
             return lines;
           })()}

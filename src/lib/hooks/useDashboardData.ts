@@ -12,6 +12,25 @@ interface UserProfile {
   steps?: number;
   water?: number;
   sleep?: number;
+  caloriesBurned?: number;
+  heartRate?: number;
+  fitnessScore?: number;
+}
+
+interface Exercise {
+  id: string;
+  order: number;
+  sets: number;
+  reps: number;
+  weight: number;
+  restTime: number;
+  rir: number;
+  rpe: number;
+  notes: string;
+  completed: boolean;
+  workoutId: string;
+  exerciseId: string;
+  exercise: { id: string; name: string; muscleGroup: string; primaryMuscle: string; secondaryMuscles: string[]; equipment: string[]; videoUrl?: string };
 }
 
 interface Workout {
@@ -19,7 +38,7 @@ interface Workout {
   name: string;
   date: string;
   duration: number;
-  exercises: number;
+  exercises: Exercise[];
   volume: number;
   completed: boolean;
 }
@@ -29,6 +48,10 @@ interface NutritionDay {
   protein: number;
   carbs: number;
   fat: number;
+  caloriesGoal?: number;
+  proteinGoal?: number;
+  carbsGoal?: number;
+  fatGoal?: number;
 }
 
 interface Meal {
@@ -41,20 +64,10 @@ interface Meal {
   timestamp: string;
 }
 
-interface ActivityItem {
-  time: string;
-  title: string;
-  description: string;
-  icon: any;
-  color: 'green' | 'blue' | 'orange' | 'red' | 'purple';
-  completed: boolean;
-}
-
 export function useDashboardData() {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [workouts, setWorkouts] = useState<Workout[]>([]);
   const [meals, setMeals] = useState<Meal[]>([]);
-  const [activity, setActivity] = useState<ActivityItem[]>([]);
   const [loading, setLoading] = useState(true);
 
   const todayNutrition = meals.reduce((acc, meal) => ({
@@ -97,7 +110,7 @@ export function useDashboardData() {
     fetchData();
   }, []);
 
-  return { user, workouts, meals, todayNutrition, activity, loading };
+  return { user, workouts, todayNutrition, loading };
 }
 
 export function useWeeklyWorkoutData() {
