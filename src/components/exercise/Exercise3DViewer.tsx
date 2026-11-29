@@ -1000,6 +1000,7 @@ export function Exercise3DViewer({ exerciseName, className, modelPath, onVideoGe
             onFrameUpdate={handleFrameUpdate}
           />
         )}
+        <OrbitControls enablePan={false} enableZoom={true} />
       </Canvas>
 
       {/* Overlays */}
