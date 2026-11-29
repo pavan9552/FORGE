@@ -2,12 +2,9 @@
 
 import { useState, useEffect, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { motion } from 'framer-motion';
-import { ArrowLeft, Plus, Zap, Dumbbell, Clock, BarChart2, Trophy, RotateCcw } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { ArrowLeft, Plus, Zap, Dumbbell, Clock, BarChart2, Trophy, RotateCcw, ChevronDown, ChevronUp, Check, X } from 'lucide-react';
 import { Card, CardContent, CardHeader } from '@/components/ui';
-import { Button } from '@/components/ui';
-import { Badge } from '@/components/ui';
-import { WorkoutSession } from '@/components/workout/WorkoutSession';
 
 function NewSessionPageContent() {
   const searchParams = useSearchParams();
@@ -174,7 +171,6 @@ function NewSessionPageContent() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'addSet', sessionExerciseId }),
       });
-      // Reload to get updated session
       const res = await fetch(`/api/workout-sessions/${session.id}`);
       const data = await res.json();
       setSession(data);
@@ -276,133 +272,172 @@ function NewSessionPageContent() {
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-bg-primary">
-        <div className="animate-spin rounded-full h-12 w-12 border-4 border-accent-blue border-t-transparent" />
+        <motion.div
+          initial={{ opacity: 0, scale: 0.8 }}
+          animate={{ opacity: 1, scale: 1 }}
+          className="w-12 h-12 rounded-full border-4 border-accent-blue border-t-transparent animate-spin"
+        />
       </div>
     );
   }
 
   if (!session) {
-    // Show routine selector
     return (
-      <div className="p-4 md:p-6 lg:p-8 space-y-6 min-h-screen">
-        <div className="flex items-center gap-4">
-          <Button variant="ghost" size="icon" onClick={() => window.location.href = '/workouts'}>
-            <ArrowLeft className="w-5 h-5" />
-          </Button>
-          <div>
-            <h1 className="text-3xl font-bold text-text-primary">New Workout</h1>
-            <p className="text-text-secondary">Choose a routine or start fresh</p>
+      <div className="min-h-screen bg-bg-primary">
+        <div className="max-w-4xl mx-auto px-8 py-12">
+          {/* Header */}
+          <div className="flex items-center justify-between mb-12">
+            <div className="flex items-center gap-4">
+              <button
+                onClick={() => window.location.href = '/workouts'}
+                className="w-10 h-10 rounded-xl flex items-center justify-center hover:bg-bg-tertiary transition-colors"
+              >
+                <ArrowLeft className="w-5 h-5 text-text-secondary" />
+              </button>
+              <div>
+                <h1 className="text-4xl font-bold text-text-primary">New Workout</h1>
+                <p className="text-text-muted mt-1">Choose a routine or start fresh</p>
+              </div>
+            </div>
           </div>
-        </div>
 
-        {/* Quick Start Templates */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5 }}
-        >
-          <h2 className="text-xl font-bold text-text-primary mb-4">Templates</h2>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {[
-              { id: 'push', name: 'Push Day', icon: Zap, color: 'blue', exercises: 6 },
-              { id: 'pull', name: 'Pull Day', icon: RotateCcw, color: 'green', exercises: 6 },
-              { id: 'legs', name: 'Leg Day', icon: Trophy, color: 'orange', exercises: 5 },
-            ].map((template) => (
-              <motion.div key={template.id} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
-                <Button
-                  variant="default"
-                  className="h-32 flex-col gap-3 p-6 text-left"
-                  onClick={() => startSessionFromRoutine(template.id)}
-                >
-                  <div className="flex items-center gap-3">
-                    <div className={`w-12 h-12 rounded-xl flex items-center justify-center bg-accent-${template.color}-bg/30`}>
-                      <template.icon className={`w-6 h-6 text-accent-${template.color}`} />
-                    </div>
-                    <div>
-                      <p className="font-bold text-text-primary">{template.name}</p>
-                      <p className="text-sm text-text-muted">{template.exercises} exercises</p>
-                    </div>
-                  </div>
-                  <Zap className="w-5 h-5 text-accent-blue" />
-                </Button>
-              </motion.div>
-            ))}
-          </div>
-        </motion.div>
-
-        {/* Saved Routines */}
-        {routines.length > 0 && (
+          {/* Templates Section */}
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.1 }}
+            transition={{ duration: 0.4 }}
           >
-            <h2 className="text-xl font-bold text-text-primary mb-4">Your Routines</h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {routines.map((routine) => (
-                <motion.div key={routine.id} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
-                  <Button
-                    variant="default"
-                    className="h-28 flex-col gap-2 p-4 text-left"
-                    onClick={() => startSessionFromRoutine(routine.id)}
+            <h2 className="text-2xl font-bold text-text-primary mb-8">Quick Start Templates</h2>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              {[
+                { id: 'push', name: 'Push Day', icon: Zap, color: 'blue', exercises: 6, description: 'Chest, shoulders, triceps' },
+                { id: 'pull', name: 'Pull Day', icon: RotateCcw, color: 'green', exercises: 6, description: 'Back, biceps' },
+                { id: 'legs', name: 'Leg Day', icon: Trophy, color: 'orange', exercises: 5, description: 'Quads, hamstrings, glutes' },
+              ].map((template, index) => (
+                <motion.div
+                  key={template.id}
+                  initial={{ opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: index * 0.1 + 0.1 }}
+                >
+                  <button
+                    onClick={() => startSessionFromRoutine(template.id)}
+                    className="w-full p-6 rounded-2xl bg-bg-card hover:bg-bg-tertiary transition-all duration-200 text-left flex flex-col gap-4"
                   >
-                    <div className="flex items-center gap-2">
-                      <div className="w-8 h-8 rounded-lg bg-bg-tertiary flex items-center justify-center">
-                        <Dumbbell className="w-4 h-4 text-text-muted" />
+                    <div className="flex items-center gap-4">
+                      <div className={`w-14 h-14 rounded-xl flex items-center justify-center bg-accent-${template.color}-bg/30`}>
+                        <template.icon className={`w-7 h-7 text-accent-${template.color}`} />
                       </div>
                       <div className="flex-1">
-                        <p className="font-medium text-text-primary truncate">{routine.name}</p>
-                        <p className="text-xs text-text-muted">{routine.exercises.length} exercises • {routine.exercises.reduce((s: number, e: any) => s + e.sets, 0)} sets</p>
+                        <h3 className="text-xl font-semibold text-text-primary">{template.name}</h3>
+                        <p className="text-sm text-text-muted">{template.exercises} exercises • {template.description}</p>
                       </div>
                     </div>
-                  </Button>
+                    <div className="flex items-center gap-2 pt-2 border-t border-border-primary">
+                      <Zap className="w-4 h-4 text-accent-blue" />
+                      <span className="text-xs text-text-muted">Start Workout</span>
+                    </div>
+                  </button>
                 </motion.div>
               ))}
             </div>
           </motion.div>
-        )}
 
-        {/* Start Empty */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.2 }}
-          className="text-center"
-        >
-          <Button variant="secondary" size="lg" onClick={startEmptySession} className="w-full max-w-md">
-            <Plus className="w-5 h-5 mr-2" />
-            Start Empty Workout
-          </Button>
-          <p className="text-sm text-text-muted mt-2">Build your workout as you go</p>
-        </motion.div>
+          {/* Saved Routines */}
+          {routines.length > 0 && (
+            <motion.div
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.4, delay: 0.2 }}
+              className="mt-16"
+            >
+              <h2 className="text-2xl font-bold text-text-primary mb-8">Your Routines</h2>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {routines.map((routine, index) => (
+                  <motion.div
+                    key={routine.id}
+                    initial={{ opacity: 0, y: 20 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: 0.1 + index * 0.1 }}
+                  >
+                    <button
+                      onClick={() => startSessionFromRoutine(routine.id)}
+                      className="w-full p-5 rounded-2xl bg-bg-card hover:bg-bg-tertiary transition-all duration-200 text-left flex gap-4"
+                    >
+                      <div className="w-12 h-12 rounded-xl bg-bg-tertiary flex items-center justify-center">
+                        <Dumbbell className="w-5 h-5 text-text-muted" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <h3 className="text-lg font-medium text-text-primary truncate">{routine.name}</h3>
+                        <p className="text-sm text-text-muted">
+                          {routine.exercises.length} exercises • {routine.exercises.reduce((s: number, e: any) => s + e.sets, 0)} sets
+                        </p>
+                      </div>
+                    </button>
+                  </motion.div>
+                ))}
+              </div>
+            </motion.div>
+          )}
+
+          {/* Start Empty Section */}
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.4, delay: 0.3 }}
+            className="mt-16 mb-12"
+          >
+            <div className="bg-gradient-to-r from-bg-card to-bg-tertiary rounded-2xl p-8 text-center">
+              <h3 className="text-xl font-medium text-text-primary mb-3">Custom Workout</h3>
+              <p className="text-text-muted mb-6 max-w-md mx-auto">Build your workout from scratch - add exercises as you go</p>
+              <button
+                onClick={startEmptySession}
+                className="px-8 py-3 rounded-xl bg-accent-green hover:bg-accent-green-dark transition-colors text-white font-medium"
+              >
+                <Plus className="w-5 h-5 mr-2 inline" />
+                Start Empty Workout
+              </button>
+            </div>
+          </motion.div>
+        </div>
       </div>
     );
   }
 
   return (
-    <WorkoutSession
-      session={session}
-      previousPerformance={previousPerformance}
-      onUpdateSet={handleUpdateSet}
-      onCompleteExercise={handleCompleteExercise}
-      onCompleteSession={handleCompleteSession}
-      onPauseSession={handlePauseSession}
-      onResumeSession={handleResumeSession}
-      onAddSet={handleAddSet}
-      onRemoveSet={handleRemoveSet}
-      onAddExercise={handleAddExercise}
-      onRemoveExercise={handleRemoveExercise}
-      onReorderExercises={handleReorderExercises}
-      onUpdateExerciseNotes={handleUpdateExerciseNotes}
-      onUpdateSessionNotes={handleUpdateSessionNotes}
-      onEndSession={handleEndSession}
-    />
+    <div className="min-h-screen bg-bg-primary">
+      <WorkoutSession
+        session={session}
+        previousPerformance={previousPerformance}
+        onUpdateSet={handleUpdateSet}
+        onCompleteExercise={handleCompleteExercise}
+        onCompleteSession={handleCompleteSession}
+        onPauseSession={handlePauseSession}
+        onResumeSession={handleResumeSession}
+        onAddSet={handleAddSet}
+        onRemoveSet={handleRemoveSet}
+        onAddExercise={handleAddExercise}
+        onRemoveExercise={handleRemoveExercise}
+        onReorderExercises={handleReorderExercises}
+        onUpdateExerciseNotes={handleUpdateExerciseNotes}
+        onUpdateSessionNotes={handleUpdateSessionNotes}
+        onEndSession={handleEndSession}
+      />
+    </div>
   );
 }
 
 export default function NewSessionPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen flex items-center justify-center bg-bg-primary"><div className="animate-spin rounded-full h-12 w-12 border-4 border-accent-blue border-t-transparent" /></div>}>
+    <Suspense fallback={
+      <div className="min-h-screen flex items-center justify-center bg-bg-primary">
+        <motion.div
+          initial={{ opacity: 0, scale: 0.8 }}
+          animate={{ opacity: 1, scale: 1 }}
+          className="w-12 h-12 rounded-full border-4 border-accent-blue border-t-transparent animate-spin"
+        />
+      </div>
+    }>
       <NewSessionPageContent />
     </Suspense>
   );
