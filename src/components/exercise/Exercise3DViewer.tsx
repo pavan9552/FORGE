@@ -991,11 +991,132 @@ export function Exercise3DViewer({ exerciseName, className, modelPath, onVideoGe
     );
   }
 
+function Vector2DFallbackViewer({
+  animation,
+  progress,
+  isPlaying,
+  speed,
+  highlightedMuscles,
+  activeCameraAngle,
+  onFrameUpdate,
+  onPlayPause,
+  onSpeedChange,
+  onProgressChange,
+  onRestart,
+  onFrameStep,
+  onToggleMuscle,
+  className,
+}: {
+  animation: ExerciseAnimation;
+  progress: number;
+  isPlaying: boolean;
+  speed: number;
+  highlightedMuscles: MuscleGroup[];
+  activeCameraAngle: string;
+  onFrameUpdate: (p: number) => void;
+  onPlayPause: () => void;
+  onSpeedChange: (s: number) => void;
+  onProgressChange: (p: number) => void;
+  onRestart: () => void;
+  onFrameStep: (dir: 'forward' | 'backward') => void;
+  onToggleMuscle: (m: MuscleGroup) => void;
+  className?: string;
+}) {
+  useEffect(() => {
+    if (!isPlaying) return;
+    let lastTime = performance.now();
+    let animationFrameId: number;
+
+    const update = (time: number) => {
+      const delta = (time - lastTime) / 1000;
+      lastTime = time;
+      const newProg = (progress + (delta * speed) / animation.duration) % 1.0;
+      onFrameUpdate(newProg);
+      animationFrameId = requestAnimationFrame(update);
+    };
+
+    animationFrameId = requestAnimationFrame(update);
+    return () => cancelAnimationFrame(animationFrameId);
+  }, [isPlaying, progress, speed, animation.duration, onFrameUpdate]);
+
+  const isSquat = animation.id.includes('squat');
+  const squatDepth = Math.sin(progress * Math.PI * 2) * 30;
+  const armPush = Math.sin(progress * Math.PI * 2) * 25;
+
+  return (
+    <div className={cn('relative w-full h-[600px] bg-slate-950 rounded-xl overflow-hidden flex flex-col items-center justify-center', className)}>
+      <div className="absolute inset-0 bg-[linear-gradient(to_right,#1e293b15_1px,transparent_1px),linear-gradient(to_bottom,#1e293b15_1px,transparent_1px)] bg-[size:24px_24px]" />
+      <div className="relative z-10 w-full max-w-md h-80 flex items-center justify-center">
+        <svg viewBox="0 0 300 300" className="w-full h-full drop-shadow-2xl">
+          <line x1="50" y1="250" x2="250" y2="250" stroke="#334155" strokeWidth="4" strokeLinecap="round" />
+          {isSquat ? (
+            <g transform={`translate(0, ${squatDepth * 0.5})`}>
+              <line x1="80" y1={80 + squatDepth * 0.8} x2="220" y2={80 + squatDepth * 0.8} stroke="#00D47E" strokeWidth="6" strokeLinecap="round" />
+              <circle cx="75" cy={80 + squatDepth * 0.8} r="10" fill="#00D47E" opacity="0.8" />
+              <circle cx="225" cy={80 + squatDepth * 0.8} r="10" fill="#00D47E" opacity="0.8" />
+              <circle cx="150" cy={70 + squatDepth * 0.5} r="18" fill="#f5d0c0" stroke="#e2e8f0" strokeWidth="2" />
+              <line x1="150" y1={88 + squatDepth * 0.5} x2="150" y2={150 + squatDepth * 0.2} stroke="#38bdf8" strokeWidth="12" strokeLinecap="round" />
+              <polyline points={`150,150 ${120 - squatDepth * 0.4},${190 + squatDepth * 0.3} 100,250`} fill="none" stroke="#f5d0c0" strokeWidth="10" strokeLinecap="round" strokeLinejoin="round" />
+              <polyline points={`150,150 ${180 + squatDepth * 0.4},${190 + squatDepth * 0.3} 200,250`} fill="none" stroke="#f5d0c0" strokeWidth="10" strokeLinecap="round" strokeLinejoin="round" />
+              <polyline points={`150,100 ${110},${110} ${80},${80 + squatDepth * 0.8}`} fill="none" stroke="#f5d0c0" strokeWidth="8" strokeLinecap="round" strokeLinejoin="round" />
+              <polyline points={`150,100 ${190},${110} ${220},${80 + squatDepth * 0.8}`} fill="none" stroke="#f5d0c0" strokeWidth="8" strokeLinecap="round" strokeLinejoin="round" />
+            </g>
+          ) : (
+            <g>
+              <rect x="80" y="180" width="140" height="16" rx="4" fill="#1e293b" stroke="#475569" strokeWidth="2" />
+              <rect x="100" y="196" width="16" height="54" fill="#334155" />
+              <rect x="184" y="196" width="16" height="54" fill="#334155" />
+              <circle cx="110" cy="160" r="15" fill="#f5d0c0" stroke="#e2e8f0" strokeWidth="2" />
+              <line x1="125" y1="160" x2="195" y2="160" stroke="#38bdf8" strokeWidth="12" strokeLinecap="round" />
+              <line x1="130" y1={120 - armPush} x2="190" y2={120 - armPush} stroke="#00D47E" strokeWidth="6" strokeLinecap="round" />
+              <circle cx="125" cy={120 - armPush} r="8" fill="#00D47E" />
+              <circle cx="195" cy={120 - armPush} r="8" fill="#00D47E" />
+              <polyline points={`150,160 ${140},${135 - armPush * 0.5} ${130},${120 - armPush}`} fill="none" stroke="#f5d0c0" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
+              <polyline points={`150,160 ${160},${135 - armPush * 0.5} ${190},${120 - armPush}`} fill="none" stroke="#f5d0c0" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
+            </g>
+          )}
+        </svg>
+      </div>
+
+      <ExerciseInfoPanel animation={animation} />
+      <CameraUI cameraAngles={animation.cameraAngles} activeAngleId={activeCameraAngle} onAngleChange={() => {}} />
+      <PlaybackControls
+        progress={progress}
+        isPlaying={isPlaying}
+        speed={speed}
+        duration={animation.duration}
+        onPlayPause={onPlayPause}
+        onSpeedChange={onSpeedChange}
+        onProgressChange={onProgressChange}
+        onRestart={onRestart}
+        onFrameStep={onFrameStep}
+      />
+      <MuscleHighlightPanel animation={animation} highlightedMuscles={highlightedMuscles} onToggleMuscle={onToggleMuscle} />
+    </div>
+  );
+}
+
+// Main Exercise3DViewer Component
+// ...
+
   if (webglSupported === false) {
     return (
-      <div className={cn('flex items-center justify-center h-[600px] bg-slate-900 rounded-xl border border-slate-800 p-8 text-center', className)}>
-        <p className="text-slate-400">3D rendering is not supported in this environment.</p>
-      </div>
+      <Vector2DFallbackViewer
+        animation={animation}
+        progress={progress}
+        isPlaying={isPlaying}
+        speed={speed}
+        highlightedMuscles={highlightedMuscles}
+        activeCameraAngle={activeCameraAngle}
+        onFrameUpdate={handleFrameUpdate}
+        onPlayPause={handlePlayPause}
+        onSpeedChange={setSpeed}
+        onProgressChange={handleProgressChange}
+        onRestart={handleRestart}
+        onFrameStep={handleFrameStep}
+        onToggleMuscle={handleToggleMuscle}
+        className={className}
+      />
     );
   }
 
@@ -1008,6 +1129,7 @@ export function Exercise3DViewer({ exerciseName, className, modelPath, onVideoGe
           antialias: true,
           alpha: true,
           preserveDrawingBuffer: true,
+          failIfMajorPerformanceCaveat: false, // Try allowing software rendering
         }}
         style={{ width: '100%', height: '100%' }}
       >
