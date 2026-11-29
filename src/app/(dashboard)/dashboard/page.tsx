@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
+import { useRouter } from 'next/navigation';
 import { useDashboardData, useWeeklyWorkoutData, useWeeklyNutritionData, useDailyStepsData, useDailySleepData, useDailyWaterData } from '@/lib/hooks/useDashboardData';
 import {
   Dumbbell,
@@ -226,6 +227,7 @@ function ActivityItem({ time, title, description, icon, color, completed }: Acti
 
 export default function DashboardPage() {
   const [currentDate, setCurrentDate] = useState<string>('');
+  const router = useRouter();
   const { user, workouts, todayNutrition, activity, loading } = useDashboardData();
   const { data: workoutChart } = useWeeklyWorkoutData();
   const { data: nutritionChart } = useWeeklyNutritionData();
@@ -373,11 +375,11 @@ export default function DashboardPage() {
           <p className="mt-1 text-text-secondary">Ready to forge your best self today?</p>
         </div>
         <div className="flex items-center gap-3">
-          <Button variant="ghost" size="lg">
+          <Button variant="ghost" size="lg" onClick={() => router.push('/dashboard/calendar')}>
             <Calendar className="w-5 h-5" />
             <span className="hidden sm:inline">{currentDate}</span>
           </Button>
-          <Button variant="secondary" size="lg">
+          <Button variant="secondary" size="lg" onClick={() => router.push('/dashboard/workouts/new')}>
             <Plus className="w-5 h-5" />
             <span>New Workout</span>
           </Button>
