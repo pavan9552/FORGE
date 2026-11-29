@@ -5,6 +5,9 @@ import { useSearchParams } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowLeft, Plus, Zap, Dumbbell, Clock, BarChart2, Trophy, RotateCcw, ChevronDown, ChevronUp, Check, X } from 'lucide-react';
 import { Card, CardContent, CardHeader } from '@/components/ui';
+import { Button } from '@/components/ui';
+import { Badge } from '@/components/ui';
+import { WorkoutSession } from '@/components/workout/WorkoutSession';
 
 function NewSessionPageContent() {
   const searchParams = useSearchParams();
