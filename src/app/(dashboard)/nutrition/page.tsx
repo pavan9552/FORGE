@@ -151,8 +151,20 @@ export default function NutritionPage() {
       ]);
 
       setMeals(mealsRes);
-      setDailyTotals(totalsRes.totals);
-      setDailyTargets(totalsRes.targets);
+      setDailyTotals({
+        calories: totalsRes.totals.calories ?? 0,
+        protein: totalsRes.totals.protein ?? 0,
+        carbs: totalsRes.totals.carbs ?? 0,
+        fat: totalsRes.totals.fat ?? 0,
+        fiber: totalsRes.totals.fiber ?? 0,
+      });
+      setDailyTargets({
+        calories: totalsRes.targets.calories ?? 2500,
+        protein: totalsRes.targets.protein ?? 180,
+        carbs: totalsRes.targets.carbs ?? 250,
+        fat: totalsRes.targets.fat ?? 85,
+        fiber: totalsRes.targets.fiber ?? 30,
+      });
       setWeeklyData(weeklyRes);
       setFoods(foodsRes);
       setFavorites(favoritesRes.map(f => f.food));

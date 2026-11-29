@@ -242,10 +242,10 @@ function Sparkline({ data, color, height = 60 }: { data: number[]; color: string
   const points = data.map((value, i) => {
     const x = i * stepX;
     const y = height - 10 - (value > 0 ? ((value - (min || 0)) / range) * (height - 20) : 0);
-    return `${x},${y}`;
+    return `${x} ${y}`;
   }).join(' ');
 
-  const areaPoints = `${width},${height - 10} ${points} 0,${height - 10}`;
+  const areaPoints = `M ${width} ${height - 10} ${points.split(' ').map((p, i) => i % 2 === 0 ? `L ${p}` : p).join(' ')} L 0 ${height - 10} Z`;
 
   return (
     <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-[60px]" role="img" aria-hidden="true">

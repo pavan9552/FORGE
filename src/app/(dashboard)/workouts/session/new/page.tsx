@@ -20,10 +20,15 @@ function NewSessionPageContent() {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    loadRoutines();
-    if (routineId) {
-      startSessionFromRoutine(routineId);
-    }
+    const init = async () => {
+      await loadRoutines();
+      if (routineId) {
+        await startSessionFromRoutine(routineId);
+      } else {
+        setLoading(false);
+      }
+    };
+    init();
   }, [routineId]);
 
   const loadRoutines = async () => {
