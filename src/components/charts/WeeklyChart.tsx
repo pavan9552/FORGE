@@ -31,7 +31,12 @@ interface WeeklyNutritionData {
   fat: number;
 }
 
-const workoutData: WeeklyWorkoutData[] = [
+interface DailyDatum {
+  day: string;
+  value: number;
+}
+
+const defaultWorkoutData: WeeklyWorkoutData[] = [
   { day: 'Mon', workouts: 1, volume: 8420, duration: 75 },
   { day: 'Tue', workouts: 0, volume: 0, duration: 0 },
   { day: 'Wed', workouts: 1, volume: 7180, duration: 68 },
@@ -41,7 +46,7 @@ const workoutData: WeeklyWorkoutData[] = [
   { day: 'Sun', workouts: 0, volume: 0, duration: 0 },
 ];
 
-const nutritionData: WeeklyNutritionData[] = [
+const defaultNutritionData: WeeklyNutritionData[] = [
   { day: 'Mon', calories: 2650, protein: 170, carbs: 290, fat: 85 },
   { day: 'Tue', calories: 2400, protein: 155, carbs: 260, fat: 78 },
   { day: 'Wed', calories: 2780, protein: 185, carbs: 310, fat: 92 },
@@ -51,11 +56,31 @@ const nutritionData: WeeklyNutritionData[] = [
   { day: 'Sun', calories: 2500, protein: 160, carbs: 280, fat: 80 },
 ];
 
-const dailySteps = [8420, 6200, 9150, 5800, 10200, 11500, 7300];
-const dailySleep = [7.2, 8.1, 6.8, 7.5, 7.0, 8.5, 8.0];
-const dailyWater = [2.8, 2.2, 3.1, 2.5, 3.5, 3.8, 2.9];
+const defaultSteps: number[] = [8420, 6200, 9150, 5800, 10200, 11500, 7300];
+const defaultSleep: number[] = [7.2, 8.1, 6.8, 7.5, 7.0, 8.5, 8.0];
+const defaultWater: number[] = [2.8, 2.2, 3.1, 2.5, 3.5, 3.8, 2.9];
 
-export function WeeklyWorkoutChart() {
+interface WeeklyWorkoutChartProps {
+  data?: WeeklyWorkoutData[];
+  isLoading?: boolean;
+}
+
+export function WeeklyWorkoutChart({ data, isLoading }: WeeklyWorkoutChartProps) {
+  const chartData = data && data.length > 0 ? data : defaultWorkoutData;
+
+  if (isLoading) {
+    return (
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5, delay: 0.2 }}
+        className="h-64 flex items-center justify-center"
+      >
+        <div className="text-center text-text-muted">Loading workout data...</div>
+      </motion.div>
+    );
+  }
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 20 }}
@@ -64,7 +89,7 @@ export function WeeklyWorkoutChart() {
       className="h-64"
     >
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={workoutData} layout="vertical">
+        <BarChart data={chartData} layout="vertical">
           <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border-primary)" vertical={false} />
           <XAxis
             type="number"
@@ -109,7 +134,27 @@ export function WeeklyWorkoutChart() {
   );
 }
 
-export function WeeklyNutritionChart() {
+interface WeeklyNutritionChartProps {
+  data?: WeeklyNutritionData[];
+  isLoading?: boolean;
+}
+
+export function WeeklyNutritionChart({ data, isLoading }: WeeklyNutritionChartProps) {
+  const chartData = data && data.length > 0 ? data : defaultNutritionData;
+
+  if (isLoading) {
+    return (
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5, delay: 0.2 }}
+        className="h-64 flex items-center justify-center"
+      >
+        <div className="text-center text-text-muted">Loading nutrition data...</div>
+      </motion.div>
+    );
+  }
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 20 }}
@@ -118,7 +163,7 @@ export function WeeklyNutritionChart() {
       className="h-64"
     >
       <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={nutritionData}>
+        <AreaChart data={chartData}>
           <defs>
             <linearGradient id="caloriesGradient" x1="0" y1="0" x2="0" y2="1">
               <stop offset="5%" stopColor="var(--color-accent-orange)" stopOpacity={0.3} />
@@ -186,7 +231,30 @@ export function WeeklyNutritionChart() {
   );
 }
 
-export function StepsChart() {
+interface StepsChartProps {
+  steps?: DailyDatum[];
+  isLoading?: boolean;
+}
+
+export function StepsChart({ steps, isLoading }: StepsChartProps) {
+  const dayOrder = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const chartData = steps && steps.length > 0
+    ? steps.map(s => ({ day: s.day, steps: s.value }))
+    : dayOrder.map((day, i) => ({ day, steps: defaultSteps[i] }));
+
+  if (isLoading) {
+    return (
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5, delay: 0.2 }}
+        className="h-48 flex items-center justify-center"
+      >
+        <div className="text-center text-text-muted">Loading steps data...</div>
+      </motion.div>
+    );
+  }
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 20 }}
@@ -195,7 +263,7 @@ export function StepsChart() {
       className="h-48"
     >
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={workoutData.map((d, i) => ({ day: d.day, steps: dailySteps[i] }))}>
+        <BarChart data={chartData}>
           <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border-primary)" vertical={false} />
           <XAxis
             dataKey="day"
@@ -230,7 +298,30 @@ export function StepsChart() {
   );
 }
 
-export function SleepChart() {
+interface SleepChartProps {
+  sleep?: DailyDatum[];
+  isLoading?: boolean;
+}
+
+export function SleepChart({ sleep, isLoading }: SleepChartProps) {
+  const dayOrder = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const chartData = sleep && sleep.length > 0
+    ? sleep.map(s => ({ day: s.day, sleep: s.value }))
+    : dayOrder.map((day, i) => ({ day, sleep: defaultSleep[i] }));
+
+  if (isLoading) {
+    return (
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5, delay: 0.2 }}
+        className="h-48 flex items-center justify-center"
+      >
+        <div className="text-center text-text-muted">Loading sleep data...</div>
+      </motion.div>
+    );
+  }
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 20 }}
@@ -239,7 +330,7 @@ export function SleepChart() {
       className="h-48"
     >
       <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={workoutData.map((d, i) => ({ day: d.day, sleep: dailySleep[i] }))}>
+        <LineChart data={chartData}>
           <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border-primary)" />
           <XAxis
             dataKey="day"
@@ -277,7 +368,30 @@ export function SleepChart() {
   );
 }
 
-export function WaterChart() {
+interface WaterChartProps {
+  water?: DailyDatum[];
+  isLoading?: boolean;
+}
+
+export function WaterChart({ water, isLoading }: WaterChartProps) {
+  const dayOrder = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const chartData = water && water.length > 0
+    ? water.map(w => ({ day: w.day, water: w.value }))
+    : dayOrder.map((day, i) => ({ day, water: defaultWater[i] }));
+
+  if (isLoading) {
+    return (
+      <motion.div
+        initial={{ opacity: 0, y: 20 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5, delay: 0.2 }}
+        className="h-48 flex items-center justify-center"
+      >
+        <div className="text-center text-text-muted">Loading water data...</div>
+      </motion.div>
+    );
+  }
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 20 }}
@@ -286,7 +400,7 @@ export function WaterChart() {
       className="h-48"
     >
       <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={workoutData.map((d, i) => ({ day: d.day, water: dailyWater[i] }))}>
+        <AreaChart data={chartData}>
           <defs>
             <linearGradient id="waterGradient" x1="0" y1="0" x2="0" y2="1">
               <stop offset="5%" stopColor="var(--color-accent-blue)" stopOpacity={0.3} />

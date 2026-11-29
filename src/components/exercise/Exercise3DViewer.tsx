@@ -6,6 +6,7 @@ import {
   OrbitControls,
   Environment,
   ContactShadows,
+  useGLTF,
 } from '@react-three/drei';
 import * as THREE from 'three';
 import { cn } from '@/lib/utils';
@@ -782,16 +783,67 @@ function Exercise3DScene({
   );
 }
 
+// GLB Model Loader Component
+interface GLBModelProps {
+  modelPath: string;
+  exerciseName: string;
+  onLoaded: () => void;
+  onError: () => void;
+}
+
+function GLBModel({ modelPath, exerciseName, onLoaded, onError }: GLBModelProps) {
+  const { scene } = useGLTF(modelPath) as { scene: THREE.Group };
+
+  useEffect(() => {
+    onLoaded();
+
+    return () => {
+      if (scene) {
+        scene.traverse((child) => {
+          if ((child as THREE.Mesh).geometry) {
+            (child as THREE.Mesh).geometry.dispose();
+          }
+        });
+      }
+    };
+  }, [scene, onLoaded]);
+
+  if (!scene) {
+    onError();
+    return null;
+  }
+
+  return <primitive object={scene} dispose={null} />;
+}
+
+// Preload GLB models for better caching
+const exerciseModels: Record<string, string> = {
+  benchPress: '/models/exercises/bench-press.glb',
+  squat: '/models/exercises/squat.glb',
+  deadlift: '/models/exercises/deadlift.glb',
+  overheadPress: '/models/exercises/overhead-press.glb',
+  rows: '/models/exercises/rows.glb',
+};
+
+function preloadModel(exerciseName: string) {
+  const modelPath = exerciseModels[exerciseName];
+  if (modelPath) {
+    useGLTF.preload(modelPath);
+  }
+}
+
 // Main Exercise3DViewer Component
 export interface Exercise3DViewerProps {
   exerciseName: string;
   className?: string;
+  modelPath?: string;
   onVideoGenerated?: (blob: Blob) => void;
 }
 
-export function Exercise3DViewer({ exerciseName, className, onVideoGenerated }: Exercise3DViewerProps) {
+export function Exercise3DViewer({ exerciseName, className, modelPath, onVideoGenerated }: Exercise3DViewerProps) {
   const animation = useMemo(() => getExerciseAnimation(exerciseName), [exerciseName]);
   const [progress, setProgress] = useState(0);
+  const [usingGLBModel, setUsingGLBModel] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [highlightedMuscles, setHighlightedMuscles] = useState<MuscleGroup[]>([]);
@@ -930,15 +982,24 @@ export function Exercise3DViewer({ exerciseName, className, onVideoGenerated }: 
         }}
         style={{ width: '100%', height: '100%' }}
       >
-        <Exercise3DScene
-          animation={animation}
-          progress={progress}
-          isPlaying={isPlaying}
-          speed={speed}
-          highlightedMuscles={highlightedMuscles}
-          activeCameraAngle={activeCameraAngle}
-          onFrameUpdate={handleFrameUpdate}
-        />
+        {modelPath && usingGLBModel ? (
+          <GLBModel
+            modelPath={modelPath}
+            exerciseName={exerciseName}
+            onLoaded={() => setUsingGLBModel(true)}
+            onError={() => setUsingGLBModel(false)}
+          />
+        ) : (
+          <Exercise3DScene
+            animation={animation}
+            progress={progress}
+            isPlaying={isPlaying}
+            speed={speed}
+            highlightedMuscles={highlightedMuscles}
+            activeCameraAngle={activeCameraAngle}
+            onFrameUpdate={handleFrameUpdate}
+          />
+        )}
       </Canvas>
 
       {/* Overlays */}
