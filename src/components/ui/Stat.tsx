@@ -1,58 +1,46 @@
 'use client';
 
-import { motion } from 'framer-motion';
-
 interface StatProps {
   value: string | number;
   unit?: string;
   label: string;
   color?: string;
   icon?: React.ReactNode;
+  /** Kept for backwards compatibility; stats no longer animate on mount. */
   animationDelay?: number;
+  /** Percentage change. Only pass a value computed from real data. */
   trend?: number;
+  /** What the trend compares against, e.g. "vs yesterday". Required to show a trend. */
+  trendLabel?: string;
 }
 
-export function Stat({ value, unit, label, color = '#FFFFFF', icon, animationDelay = 0, trend }: StatProps) {
+export function Stat({ value, unit, label, color, icon, trend, trendLabel }: StatProps) {
   return (
-    <motion.div
-      className="flex flex-col items-start gap-2"
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4, delay: animationDelay, ease: 'easeOut' }}
-    >
-      <div className="flex items-start gap-2.5">
-        {icon && (
-          <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ backgroundColor: `${color}20` }}>
-            {icon}
-          </div>
-        )}
-        <div>
-          <p className="text-xs text-text-muted uppercase tracking-wider font-medium">{label}</p>
-          <motion.p
-            className="text-2xl font-bold text-white"
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: animationDelay + 0.1 }}
-            style={{ color }}
-          >
-            {value}
-            {unit && <span className="text-base font-medium text-text-muted ml-1">{unit}</span>}
-          </motion.p>
-        </div>
-      </div>
-      {trend !== undefined && (
-        <motion.div
-          className="text-xs text-text-muted"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: animationDelay + 0.2 }}
+    <div className="flex min-w-0 items-start gap-3">
+      {icon && (
+        <div
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
+          style={{ backgroundColor: color ? `${color}1f` : 'rgb(255 255 255 / 0.06)', color }}
         >
-          <span className={trend >= 0 ? 'text-accent-green' : 'text-accent-red'}>
-            {trend >= 0 ? '+' : ''}{trend}%
-          </span>
-          <span className="ml-1">vs yesterday</span>
-        </motion.div>
+          {icon}
+        </div>
       )}
-    </motion.div>
+      <div className="min-w-0">
+        <p className="truncate text-[11px] font-medium uppercase tracking-[0.06em] text-text-muted">{label}</p>
+        <p className="mt-0.5 truncate text-[22px] font-semibold leading-7 tracking-tight tabular-nums text-text-primary">
+          {value}
+          {unit && <span className="ml-1 text-[13px] font-medium text-text-muted">{unit}</span>}
+        </p>
+        {trend !== undefined && Number.isFinite(trend) && trendLabel && (
+          <p className="mt-0.5 text-[12px] text-text-muted">
+            <span className={trend >= 0 ? 'text-accent-green' : 'text-accent-red'}>
+              {trend >= 0 ? '+' : ''}
+              {trend}%
+            </span>{' '}
+            {trendLabel}
+          </p>
+        )}
+      </div>
+    </div>
   );
 }

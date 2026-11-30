@@ -1,27 +1,31 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withProfile, DEFAULT_PROFILE_ID } from '@/lib/api-utils';
+import { withProfile } from '@/lib/api-utils';
 import { prisma } from '@/lib/prisma';
+import { validateProfileInput } from './_validate';
 
 const MAX_PROFILES = 10;
 
+const COUNT_SELECT = {
+  select: {
+    workouts: true,
+    meals: true,
+    measurements: true,
+    workoutSessions: true,
+  },
+} as const;
+
 export async function GET(request: NextRequest) {
   return withProfile(request, async (profileId) => {
-    const user = await prisma.user.findFirst({
-      where: { profiles: { some: { id: profileId } } },
+    const owner = await prisma.profile.findUnique({ where: { id: profileId }, select: { userId: true } });
+    if (!owner) {
+      return NextResponse.json({ error: 'User not found' }, { status: 404 });
+    }
+    const user = await prisma.user.findUnique({
+      where: { id: owner.userId },
       include: {
         profiles: {
-          include: {
-            settings: true,
-            _count: {
-              select: {
-                workouts: true,
-                meals: true,
-                measurements: true,
-                workoutSessions: true,
-              },
-            },
-          },
-          orderBy: { sortOrder: 'asc' },
+          include: { _count: COUNT_SELECT },
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
         },
       },
     });
@@ -30,78 +34,66 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
 
-    const activeProfileId = user.activeProfileId;
+    // Active state derives from User.activeProfileId (Profile.isActive may be stale).
+    const activeProfileId = user.activeProfileId ?? profileId;
+    const profiles = user.profiles.map((p) => ({ ...p, isActive: p.id === activeProfileId }));
 
-    return NextResponse.json({
-      profiles: user.profiles,
-      activeProfileId,
-    });
+    return NextResponse.json({ profiles, activeProfileId, maxProfiles: MAX_PROFILES });
   });
 }
 
 export async function POST(request: NextRequest) {
   return withProfile(request, async (profileId) => {
+    let body: unknown;
     try {
-      const body = await request.json();
-      const { name, avatar, age, height, weight, fitnessGoal, fitnessLevel, activityLevel, targetCalories, targetProtein, targetCarbs, targetFat, targetFiber, targetSteps, targetWater, targetSleep } = body;
-
-      // Check profile limit
-      const user = await prisma.user.findFirst({
-        where: { profiles: { some: { id: profileId } } },
-        include: { profiles: true },
-      });
-
-      if (!user) {
-        return NextResponse.json({ error: 'User not found' }, { status: 404 });
-      }
-
-      if (user.profiles.length >= MAX_PROFILES) {
-        return NextResponse.json(
-          { error: `Maximum ${MAX_PROFILES} profiles allowed` },
-          { status: 400 }
-        );
-      }
-
-      // Create new profile
-      const newProfile = await prisma.profile.create({
-        data: {
-          userId: user.id,
-          name,
-          avatar: avatar || '💪',
-          age,
-          height,
-          weight,
-          fitnessGoal,
-          fitnessLevel,
-          activityLevel: activityLevel || 'moderate',
-          targetCalories,
-          targetProtein,
-          targetCarbs,
-          targetFat,
-          targetFiber,
-          targetSteps: targetSteps || 10000,
-          targetWater: targetWater || 3.0,
-          targetSleep: targetSleep || 8.0,
-          isActive: false,
-          sortOrder: user.profiles.length,
-        },
-      });
-
-      // Create default settings for new profile
-      await prisma.settings.create({
-        data: {
-          profileId: newProfile.id,
-          theme: 'dark',
-          units: 'metric',
-          language: 'en',
-          notifications: true,
-        },
-      });
-
-      return NextResponse.json(newProfile, { status: 201 });
-    } catch (error) {
-      console.error('Error creating profile:', error);
-      return NextResponse.json({ error: 'Failed to create profile' }, { status: 500 });
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
     }
+
+    const { data, errors } = validateProfileInput(body, { requireName: true });
+    if (errors.length) {
+      return NextResponse.json({ error: errors.join('; '), errors }, { status: 400 });
+    }
+
+    const owner = await prisma.profile.findUnique({ where: { id: profileId }, select: { userId: true } });
+    if (!owner) {
+      return NextResponse.json({ error: 'User not found' }, { status: 404 });
+    }
+    const count = await prisma.profile.count({ where: { userId: owner.userId } });
+    if (count >= MAX_PROFILES) {
+      return NextResponse.json(
+        { error: `Maximum ${MAX_PROFILES} profiles allowed. Delete a profile to create a new one.` },
+        { status: 400 }
+      );
+    }
+
+    const newProfile = await prisma.profile.create({
+      data: {
+        ...data,
+        name: data.name as string,
+        avatar: (data.avatar as string | null | undefined) ?? '💪',
+        activityLevel: (data.activityLevel as string | null | undefined) ?? 'moderate',
+        targetSteps: (data.targetSteps as number | null | undefined) ?? 10000,
+        targetWater: (data.targetWater as number | null | undefined) ?? 3.0,
+        targetSleep: (data.targetSleep as number | null | undefined) ?? 8.0,
+        userId: owner.userId,
+        isActive: false,
+        sortOrder: count,
+      } as Parameters<typeof prisma.profile.create>[0]['data'],
+    });
+
+    // Default settings row for the new profile
+    await prisma.settings.create({
+      data: {
+        profileId: newProfile.id,
+        theme: 'dark',
+        units: 'metric',
+        language: 'en',
+        notifications: true,
+      },
+    });
+
+    return NextResponse.json(newProfile, { status: 201 });
   });
 }

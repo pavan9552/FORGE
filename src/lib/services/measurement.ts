@@ -1,5 +1,80 @@
 import { prisma } from '@/lib/prisma';
 import type { Prisma } from '@prisma/client';
+import { parseDateKey, startOfLocalDay } from '@/lib/dates';
+
+/** Numeric measurement columns with sane [min, max] ranges. */
+export const MEASUREMENT_FIELDS = {
+  weight: [20, 400],      // kg
+  bodyFat: [2, 75],       // %
+  muscleMass: [5, 200],   // kg
+  chest: [30, 250],       // cm
+  waist: [30, 250],
+  hips: [30, 250],
+  bicep: [10, 100],
+  thigh: [20, 150],
+  calf: [15, 100],
+  neck: [15, 80],
+  forearm: [10, 80],
+  shoulder: [50, 250],
+} as const;
+
+export type MeasurementField = keyof typeof MEASUREMENT_FIELDS;
+export const MEASUREMENT_FIELD_NAMES = Object.keys(MEASUREMENT_FIELDS) as MeasurementField[];
+
+type MeasurementInput = Partial<Record<MeasurementField, number | null>> & {
+  date?: Date;
+  notes?: string | null;
+};
+
+/**
+ * Whitelist + validate a measurement request body.
+ * `partial` (PUT): only keys present are returned; null/'' clears a field.
+ * Create: at least one numeric field is required; date defaults to today (local midnight).
+ */
+export function parseMeasurementInput(
+  body: unknown,
+  partial: boolean
+): { data: MeasurementInput } | { error: string } {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return { error: 'Invalid request body' };
+  const b = body as Record<string, unknown>;
+  const data: MeasurementInput = {};
+
+  for (const field of MEASUREMENT_FIELD_NAMES) {
+    if (!(field in b)) continue;
+    const raw = b[field];
+    if (raw === null || raw === '' || raw === undefined) {
+      if (partial) data[field] = null;
+      continue;
+    }
+    const n = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : NaN;
+    const [min, max] = MEASUREMENT_FIELDS[field];
+    if (!Number.isFinite(n) || n < min || n > max) {
+      return { error: `${field} must be a number between ${min} and ${max}` };
+    }
+    data[field] = Math.round(n * 100) / 100;
+  }
+
+  if ('date' in b && b.date !== undefined && b.date !== null && b.date !== '') {
+    const d = parseDateKey(b.date);
+    if (!d) return { error: 'date must be yyyy-mm-dd' };
+    if (d.getTime() > Date.now() + 24 * 60 * 60 * 1000) return { error: 'date cannot be in the future' };
+    data.date = d;
+  } else if (!partial) {
+    data.date = startOfLocalDay();
+  }
+
+  if ('notes' in b) {
+    if (b.notes === null || b.notes === '') data.notes = null;
+    else if (typeof b.notes === 'string') data.notes = b.notes.slice(0, 1000);
+    else return { error: 'notes must be a string' };
+  }
+
+  if (!partial && !MEASUREMENT_FIELD_NAMES.some(f => typeof data[f] === 'number')) {
+    return { error: 'Enter at least one measurement' };
+  }
+  if (partial && Object.keys(data).length === 0) return { error: 'No valid fields to update' };
+  return { data };
+}
 
 export const measurementService = {
   async getAll(profileId: string, options?: {
@@ -20,14 +95,14 @@ export const measurementService = {
       where,
       take: options?.take,
       skip: options?.skip,
-      orderBy: { date: 'desc' },
+      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
     });
   },
 
   async getLatest(profileId: string) {
     return prisma.measurement.findFirst({
       where: { profileId },
-      orderBy: { date: 'desc' },
+      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
     });
   },
 
@@ -35,11 +110,11 @@ export const measurementService = {
     return prisma.measurement.findUnique({ where: { id } });
   },
 
-  async create(profileId: string, data: Prisma.MeasurementUncheckedCreateInput) {
+  async create(profileId: string, data: MeasurementInput) {
     return prisma.measurement.create({ data: { ...data, profileId } });
   },
 
-  async update(id: string, data: Prisma.MeasurementUpdateInput) {
+  async update(id: string, data: MeasurementInput) {
     return prisma.measurement.update({ where: { id }, data });
   },
 
@@ -51,18 +126,18 @@ export const measurementService = {
     return prisma.measurement.findMany({
       where: { profileId, weight: { not: null } },
       take: limit,
-      orderBy: { date: 'asc' },
+      orderBy: { date: 'desc' },
       select: { date: true, weight: true, bodyFat: true },
-    });
+    }).then(rows => rows.reverse());
   },
 
   async getBodyFatHistory(profileId: string, limit = 50) {
     return prisma.measurement.findMany({
       where: { profileId, bodyFat: { not: null } },
       take: limit,
-      orderBy: { date: 'asc' },
+      orderBy: { date: 'desc' },
       select: { date: true, bodyFat: true, weight: true },
-    });
+    }).then(rows => rows.reverse());
   },
 
   async getMeasurementsHistory(profileId: string, fields: string[], limit = 50) {
@@ -72,9 +147,9 @@ export const measurementService = {
     return prisma.measurement.findMany({
       where: { profileId },
       take: limit,
-      orderBy: { date: 'asc' },
+      orderBy: { date: 'desc' },
       select,
-    });
+    }).then(rows => rows.reverse());
   },
 
   // Weight Tracking with 7-day rolling average

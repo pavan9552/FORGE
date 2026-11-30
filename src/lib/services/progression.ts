@@ -130,6 +130,10 @@ function calculateTrend(sessions: SessionPerformance[]): 'improving' | 'stable' 
     return sum + vol;
   }, 0) / older.length;
 
+  if (olderAvgVolume <= 0) {
+    return recentAvgVolume > 0 ? 'improving' : 'stable';
+  }
+
   const change = (recentAvgVolume - olderAvgVolume) / olderAvgVolume;
 
   if (change > 0.03) return 'improving';
@@ -175,9 +179,10 @@ export async function analyzeProgression(input: ExerciseProgressionInput): Promi
     where: { profileId_exerciseId: { profileId, exerciseId } },
   });
 
+  // Most recently edited routine that contains this exercise defines the targets.
   const routineExercise = await prisma.workoutRoutineExercise.findFirst({
     where: { exerciseId, routine: { profileId } },
-    orderBy: { id: 'desc' },
+    orderBy: { routine: { updatedAt: 'desc' } },
   });
 
   let targetRepMin = config.targetRepMin;
@@ -199,7 +204,7 @@ export async function analyzeProgression(input: ExerciseProgressionInput): Promi
   const sessions = await prisma.workoutSession.findMany({
     where: {
       profileId,
-      completed: true,
+      OR: [{ completed: true }, { status: 'completed' }],
       exercises: {
         some: { exerciseId },
       },
@@ -271,6 +276,7 @@ export async function analyzeProgression(input: ExerciseProgressionInput): Promi
     avgLast,
     config,
     sessionHistory: sessionPerformances,
+    minIncrement: minimumIncrementFor(exercise.equipment),
   });
 
   return {
@@ -284,8 +290,8 @@ export async function analyzeProgression(input: ExerciseProgressionInput): Promi
     workingSets,
     recentSessions: sessionPerformances.slice(0, 5),
     avgRepsLastSession: avgLast?.avgReps || 0,
-    avgRIRLastSession: avgLast?.avgRIR || null,
-    avgRPELastSession: avgLast?.avgRPE || null,
+    avgRIRLastSession: avgLast?.avgRIR ?? null,
+    avgRPELastSession: avgLast?.avgRPE ?? null,
     consistencyScore: Math.round(consistencyScore * 100) / 100,
     trend,
     recommendation,
@@ -305,6 +311,13 @@ interface RecommendationInput {
   avgLast: { avgReps: number; avgRIR: number | null; avgRPE: number | null } | null;
   config: ProgressionConfig;
   sessionHistory: SessionPerformance[];
+  /** Smallest practical load jump for this equipment (kg). */
+  minIncrement?: number;
+}
+
+/** Smallest sensible weight jump: dumbbells move in ~1 kg steps, everything else 2.5 kg. */
+export function minimumIncrementFor(equipment: string | null | undefined): number {
+  return equipment?.toLowerCase() === 'dumbbell' ? 1 : 2.5;
 }
 
 function generateRecommendation(input: RecommendationInput): ProgressionRecommendation {
@@ -322,6 +335,7 @@ function generateRecommendation(input: RecommendationInput): ProgressionRecommen
     config,
     sessionHistory,
   } = input;
+  const minIncrement = input.minIncrement ?? config.weightIncrement;
 
   if (!lastSession) {
     return {
@@ -350,8 +364,10 @@ function generateRecommendation(input: RecommendationInput): ProgressionRecommen
   const goodRIR = lastAvgRIR !== null && lastAvgRIR <= targetRIR;
   const consistentEnough = consistencyScore >= config.consistencyThreshold;
 
-  const maxIncrement = currentWeight * config.maxWeightJumpPercent;
-  const weightIncrement = Math.min(config.weightIncrement, maxIncrement);
+  // Cap the jump at a percentage of the current load, but never below the
+  // smallest practical increment (otherwise 0 kg / light loads never progress).
+  const maxIncrement = Math.max(minIncrement, lastWeight * config.maxWeightJumpPercent);
+  const weightIncrement = Math.max(minIncrement, Math.min(config.weightIncrement, maxIncrement));
 
   let recommendedWeight = lastWeight;
   let recommendedReps = targetRepMin;
@@ -390,13 +406,13 @@ function generateRecommendation(input: RecommendationInput): ProgressionRecommen
     action = 'increase_weight';
     recommendedWeight = roundWeight(lastWeight + weightIncrement);
     recommendedReps = targetRepMin;
-    reason = `Consistently hitting ${targetRepMax} reps with RIR ≤ ${targetRIR} (${consistencyScore * 100}% consistency). Ready for weight increase.`;
+    reason = `Consistently hitting ${targetRepMax} reps with RIR ≤ ${targetRIR} (${Math.round(consistencyScore * 100)}% consistency). Ready for weight increase.`;
     confidence = 0.85;
     progressionStatus = 'ready_for_weight';
   } else if (atUpperEnd && goodRIR && !consistentEnough) {
     action = 'increase_reps';
     recommendedReps = Math.min(targetRepMax, currentReps + 1);
-    reason = `Hit upper rep range with good RIR but not consistent enough (${consistencyScore * 100}% vs ${config.consistencyThreshold * 100}% needed). Solidify performance first.`;
+    reason = `Hit upper rep range with good RIR but not consistent enough (${Math.round(consistencyScore * 100)}% vs ${Math.round(config.consistencyThreshold * 100)}% needed). Solidify performance first.`;
     confidence = 0.7;
     progressionStatus = 'needs_more_reps';
   } else if (inTargetRange && goodRIR && consistentEnough && !atUpperEnd) {
@@ -418,8 +434,9 @@ function generateRecommendation(input: RecommendationInput): ProgressionRecommen
     progressionStatus = 'progressing_well';
   }
 
-  if (action === 'increase_weight' && recommendedWeight > lastWeight * (1 + config.maxWeightJumpPercent + 0.01)) {
-    recommendedWeight = roundWeight(lastWeight * (1 + config.maxWeightJumpPercent));
+  const maxAllowed = Math.max(lastWeight * (1 + config.maxWeightJumpPercent), lastWeight + minIncrement);
+  if (action === 'increase_weight' && recommendedWeight > maxAllowed + 0.01) {
+    recommendedWeight = roundWeight(maxAllowed);
     reason += ` Limited to ${(config.maxWeightJumpPercent * 100).toFixed(0)}% max jump.`;
   }
 
@@ -483,6 +500,6 @@ export async function getAllExerciseProgressions(
       'stalled': 3,
       'regressing': 4,
     };
-    return (priority[a.recommendation.progressionStatus] || 99) - (priority[b.recommendation.progressionStatus] || 99);
+    return (priority[a.recommendation.progressionStatus] ?? 99) - (priority[b.recommendation.progressionStatus] ?? 99);
   });
 }

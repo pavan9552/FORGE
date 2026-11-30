@@ -2,11 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withProfile } from '@/lib/api-utils';
 import { workoutService } from '@/lib/services';
 import { prisma } from '@/lib/prisma';
+import { ServiceError, validate } from '@/lib/services/workout-routine';
+import { parseWorkoutExercises, parseWorkoutFields } from '../validation';
 
-export async function GET(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+type Params = { params: Promise<{ id: string }> };
+
+export async function GET(request: NextRequest, { params }: Params) {
   return withProfile(request, async (profileId) => {
     const { id } = await params;
     const workout = await workoutService.getById(id);
@@ -17,54 +18,41 @@ export async function GET(
   });
 }
 
-export async function PUT(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function PUT(request: NextRequest, { params }: Params) {
   return withProfile(request, async (profileId) => {
     const { id } = await params;
-    const body = await request.json();
-    const { exercises, ...workoutData } = body;
+    try {
+      const workout = await prisma.workout.findUnique({ where: { id } });
+      if (!workout || workout.profileId !== profileId) {
+        return NextResponse.json({ error: 'Workout not found' }, { status: 404 });
+      }
 
-    const workout = await prisma.workout.findUnique({ where: { id } });
-    if (!workout || workout.profileId !== profileId) {
-      return NextResponse.json({ error: 'Workout not found' }, { status: 404 });
-    }
+      const body = await validate.json(request);
+      const fields = parseWorkoutFields(body);
+      const exercises = await parseWorkoutExercises(body.exercises, profileId);
 
-    // Update workout
-    await prisma.workout.update({
-      where: { id },
-      data: workoutData,
-    });
-
-    // Replace exercises if provided
-    if (exercises) {
-      await prisma.workoutExercise.deleteMany({ where: { workoutId: id } });
-      await prisma.workoutExercise.createMany({
-        data: exercises.map((ex: any, index: number) => ({
-          workoutId: id,
-          order: ex.order ?? index + 1,
-          sets: ex.sets,
-          reps: ex.reps,
-          weight: ex.weight,
-          restTime: ex.restTime,
-          rir: ex.rir,
-          rpe: ex.rpe,
-          notes: ex.notes,
-          exerciseId: ex.exerciseId,
-        })),
+      await prisma.$transaction(async (tx) => {
+        await tx.workout.update({ where: { id }, data: fields });
+        if (exercises) {
+          await tx.workoutExercise.deleteMany({ where: { workoutId: id } });
+          await tx.workoutExercise.createMany({
+            data: exercises.map(ex => ({ ...ex, workoutId: id })),
+          });
+        }
       });
-    }
 
-    const updated = await workoutService.getById(id);
-    return NextResponse.json(updated);
+      const updated = await workoutService.getById(id);
+      return NextResponse.json(updated);
+    } catch (error) {
+      if (error instanceof ServiceError) {
+        return NextResponse.json({ error: error.message }, { status: error.status });
+      }
+      throw error;
+    }
   });
 }
 
-export async function DELETE(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function DELETE(request: NextRequest, { params }: Params) {
   return withProfile(request, async (profileId) => {
     const { id } = await params;
     const workout = await prisma.workout.findUnique({ where: { id } });

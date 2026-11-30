@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withProfile } from '@/lib/api-utils';
 import { lifestyleService } from '@/lib/services';
-import { prisma } from '@/lib/prisma';
+import { readJsonObject, parseSocialMealInput, nutritionErrorResponse } from '@/lib/services/nutrition';
+import { endOfLocalDay } from '@/lib/dates';
+import { parseDayKey } from '@/lib/services/nutrition';
 
 export async function GET(request: NextRequest) {
   return withProfile(request, async (profileId) => {
@@ -12,8 +14,8 @@ export async function GET(request: NextRequest) {
 
     const meals = await lifestyleService.getSocialMeals(profileId, {
       take: limit,
-      startDate: startDate ? new Date(startDate) : undefined,
-      endDate: endDate ? new Date(endDate) : undefined,
+      startDate: startDate ? parseDayKey(startDate) ?? undefined : undefined,
+      endDate: endDate ? (() => { const d = parseDayKey(endDate); return d ? endOfLocalDay(d) : undefined; })() : undefined,
     });
     return NextResponse.json(meals);
   });
@@ -22,12 +24,13 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   return withProfile(request, async (profileId) => {
     try {
-      const body = await request.json();
-      const meal = await lifestyleService.createSocialMeal(profileId, body);
+      const body = await readJsonObject(request);
+      const data = parseSocialMealInput(body, false);
+      const meal = await lifestyleService.createSocialMeal(profileId, { ...data, name: data.name!, profileId });
       return NextResponse.json(meal, { status: 201 });
     } catch (error) {
-      console.error('Error creating social meal:', error);
-      return NextResponse.json({ error: 'Failed to create social meal' }, { status: 500 });
+      const { body, status } = nutritionErrorResponse(error, 'Failed to create social meal');
+      return NextResponse.json(body, { status });
     }
   });
 }

@@ -1,19 +1,20 @@
 'use client';
 
-import { useState, useEffect, Suspense } from 'react';
+import { useState, useEffect, useCallback, Suspense } from 'react';
+import Link from 'next/link';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { motion } from 'framer-motion';
 import {
   Dumbbell, ArrowLeft, Star, StarOff, Target, Zap, RotateCcw,
-  ChevronDown, ChevronUp, Play, Pause, Volume2, VolumeX, Share2,
-  Download, Edit, Trash2, Clock, Flame, Activity, BarChart2
+  ChevronDown, ChevronUp, Play, Share2, Check,
+  Edit, Trash2, Clock, Flame, Activity, BarChart2, AlertCircle
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui';
 import { Button } from '@/components/ui';
 import { Badge } from '@/components/ui';
-import { Input } from '@/components/ui';
 import { cn } from '@/lib/utils';
-import { notFound } from 'next/navigation';
 import { Exercise3DViewer } from '@/components/exercise/Exercise3DViewer';
+import { ExerciseFormModal } from '@/components/workout/ExerciseFormModal';
 
 interface Exercise {
   id: string;
@@ -25,6 +26,7 @@ interface Exercise {
   videoUrl: string | null;
   imageUrl: string | null;
   isCustom: boolean;
+  canEdit?: boolean;
   createdAt: string;
   exerciseConfigs?: Array<{
     isFavorite: boolean;
@@ -37,6 +39,8 @@ interface Exercise {
 }
 
 interface ExerciseHistory {
+  sessionId: string;
+  sessionName: string;
   date: string;
   sets: Array<{
     setNumber: number;
@@ -45,36 +49,59 @@ interface ExerciseHistory {
     rir: number | null;
     rpe: number | null;
     isWarmup: boolean;
+    completed: boolean;
   }>;
   volume: number;
 }
 
-const categoryColors: Record<string, string> = {
-  Chest: 'red',
-  Back: 'blue',
-  Legs: 'green',
-  Shoulders: 'orange',
-  Arms: 'purple',
-  Core: 'orange',
-  Cardio: 'blue',
-};
+interface PersonalRecord {
+  id: string;
+  type: string;
+  value: number;
+  unit: string;
+  date: string;
+}
 
-const muscleGroupMap: Record<string, string[]> = {
-  Chest: ['Chest', 'Triceps', 'Front Delts'],
-  Back: ['Lats', 'Rhomboids', 'Rear Delts', 'Biceps'],
-  Legs: ['Quads', 'Glutes', 'Hamstrings', 'Core'],
-  Shoulders: ['Front Delts', 'Side Delts', 'Rear Delts', 'Traps'],
-  Arms: ['Biceps', 'Triceps', 'Forearms'],
-  Core: ['Abs', 'Obliques', 'Lower Back'],
-  Cardio: ['Legs', 'Heart'],
+interface ProgressionInfo {
+  currentWeight: number;
+  currentReps: number;
+  targetRepMin: number;
+  targetRepMax: number;
+  trend: 'improving' | 'stable' | 'declining';
+  recentSessions: unknown[];
+  recommendation: {
+    action: string;
+    recommendedWeight: number;
+    recommendedReps: number;
+    recommendedSets: number;
+    reason: string;
+  };
+}
+
+// DB categories are lowercase.
+const categoryColors: Record<string, string> = {
+  chest: 'red',
+  back: 'blue',
+  legs: 'green',
+  shoulders: 'orange',
+  arms: 'purple',
+  core: 'orange',
+  cardio: 'blue',
 };
 
 function getMuscles(category: string, muscleGroup: string): string[] {
   try {
-    return JSON.parse(muscleGroup);
+    const parsed = JSON.parse(muscleGroup);
+    return Array.isArray(parsed) ? parsed.map(String) : [String(parsed)];
   } catch {
-    return muscleGroupMap[category] || [category];
+    return muscleGroup ? muscleGroup.split(',').map(m => m.trim()).filter(Boolean) : [category];
   }
+}
+
+async function readJson(res: Response) {
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(data?.error || `Request failed (${res.status})`);
+  return data;
 }
 
 // Exercise Instructions Accordion
@@ -104,8 +131,18 @@ function InstructionsAccordion({ instructions }: { instructions: string | null }
   );
 }
 
-// History Chart Placeholder
-function HistoryChart({ history }: { history: ExerciseHistory[] }) {
+// Per-session history list
+function HistoryChart({ history, error }: { history: ExerciseHistory[] | null; error: string | null }) {
+  if (error) {
+    return (
+      <Card>
+        <CardContent className="py-8 text-center text-accent-red text-sm">Could not load history: {error}</CardContent>
+      </Card>
+    );
+  }
+  if (!history) {
+    return <div className="animate-pulse h-64 bg-bg-tertiary rounded-xl" />;
+  }
   if (!history.length) {
     return (
       <Card>
@@ -125,110 +162,174 @@ function HistoryChart({ history }: { history: ExerciseHistory[] }) {
       </CardHeader>
       <CardContent>
         <div className="space-y-3 max-h-96 overflow-y-auto">
-          {history.slice(0, 10).map((session, i) => (
+          {history.slice(0, 20).map((session, i) => {
+            const done = session.sets.filter(s => s.completed && !s.isWarmup);
+            const rpeSets = done.filter(s => s.rpe !== null);
+            const avgRpe = rpeSets.length ? rpeSets.reduce((a, b) => a + (b.rpe ?? 0), 0) / rpeSets.length : null;
+            return (
             <motion.div
-              key={session.date}
+              key={session.sessionId}
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: i * 0.05 }}
               className="p-3 bg-bg-tertiary/50 rounded-lg"
             >
               <div className="flex items-center justify-between mb-2">
-                <span className="font-medium text-text-primary">{new Date(session.date).toLocaleDateString()}</span>
+                <Link href={`/workouts/session/${session.sessionId}`} className="font-medium text-text-primary hover:underline">
+                  {new Date(session.date).toLocaleDateString()} — {session.sessionName}
+                </Link>
                 <Badge variant="green" size="xs">{session.volume.toFixed(0)} kg volume</Badge>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs text-text-secondary">
                 <div>
-                  <span className="text-text-muted">Sets:</span>
-                  <span className="ml-1">{session.sets.length}</span>
+                  <span className="text-text-muted">Working sets:</span>
+                  <span className="ml-1">{done.length}</span>
                 </div>
                 <div>
-                  <span className="text-text-muted">Max Weight:</span>
-                  <span className="ml-1">{Math.max(...session.sets.map(s => s.weight)).toFixed(1)} kg</span>
+                  <span className="text-text-muted">Top set:</span>
+                  <span className="ml-1">{done.length ? `${Math.max(...done.map(s => s.weight))} kg` : '—'}</span>
                 </div>
                 <div>
                   <span className="text-text-muted">Max Reps:</span>
-                  <span className="ml-1">{Math.max(...session.sets.map(s => s.reps))}</span>
+                  <span className="ml-1">{done.length ? Math.max(...done.map(s => s.reps)) : '—'}</span>
                 </div>
                 <div>
                   <span className="text-text-muted">Avg RPE:</span>
-                  <span className="ml-1">
-                    {session.sets.filter(s => s.rpe).reduce((a, b) => a + (b.rpe || 0), 0) /
-                     Math.max(1, session.sets.filter(s => s.rpe).length) || '—'}
-                  </span>
+                  <span className="ml-1">{avgRpe !== null ? avgRpe.toFixed(1) : '—'}</span>
                 </div>
               </div>
+              <p className="mt-2 text-xs text-text-muted font-mono">
+                {done.map(s => `${s.weight}×${s.reps}`).join('  ') || 'No completed working sets'}
+              </p>
             </motion.div>
-          ))}
+            );
+          })}
         </div>
       </CardContent>
     </Card>
   );
 }
 
-export default function ExerciseDetailPage({ params }: { params: Promise<{ id: string }> }) {
+const RECORD_ROWS = [
+  { type: 'max_weight', label: 'Max Weight', unit: 'kg', icon: Dumbbell },
+  { type: 'max_reps', label: 'Max Reps', unit: 'reps', icon: RotateCcw },
+  { type: 'max_volume', label: 'Best Set Volume', unit: 'kg', icon: Target },
+] as const;
+
+export default function ExerciseDetailPage() {
+  return (
+    <Suspense fallback={<div className="p-8"><div className="animate-pulse h-64 bg-bg-tertiary rounded-xl" /></div>}>
+      <ExerciseDetailContent />
+    </Suspense>
+  );
+}
+
+function ExerciseDetailContent() {
+  const { id } = useParams<{ id: string }>();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const initialTab = searchParams.get('tab');
   const [exercise, setExercise] = useState<Exercise | null>(null);
-  const [history, setHistory] = useState<ExerciseHistory[]>([]);
+  const [history, setHistory] = useState<ExerciseHistory[] | null>(null);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [records, setRecords] = useState<PersonalRecord[] | null>(null);
+  const [progression, setProgression] = useState<ProgressionInfo | null>(null);
+  const [progressError, setProgressError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'overview' | 'history' | 'progress'>('overview');
+  const [loadError, setLoadError] = useState<{ status: number; message: string } | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<'overview' | 'history' | 'progress'>(
+    initialTab === 'history' || initialTab === 'progress' ? initialTab : 'overview'
+  );
   const [showEditModal, setShowEditModal] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    fetchExercise();
-  }, []);
-
-  const fetchExercise = async () => {
+  const fetchExercise = useCallback(async () => {
     try {
-      const resolvedParams = await params;
-      const res = await fetch(`/api/exercises/${resolvedParams.id}`);
-      if (res.ok) {
-        const data = await res.json();
-        setExercise(data);
-      } else if (res.status === 404) {
-        notFound();
+      const res = await fetch(`/api/exercises/${id}`);
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setLoadError({ status: res.status, message: data?.error || `Request failed (${res.status})` });
+        return;
       }
+      setExercise(data);
+      setLoadError(null);
     } catch (error) {
-      console.error('Failed to fetch exercise:', error);
+      setLoadError({ status: 0, message: (error as Error).message });
     } finally {
       setIsLoading(false);
     }
-  };
-
-  const fetchHistory = async () => {
-    try {
-      const resolvedParams = await params;
-      const res = await fetch(`/api/exercises/${resolvedParams.id}/history`);
-      if (res.ok) {
-        const data = await res.json();
-        setHistory(data);
-      }
-    } catch (error) {
-      console.error('Failed to fetch history:', error);
-    }
-  };
+  }, [id]);
 
   useEffect(() => {
-    if (activeTab === 'history') fetchHistory();
-  }, [activeTab]);
+    fetchExercise();
+  }, [fetchExercise]);
+
+  useEffect(() => {
+    if (activeTab === 'history' && history === null && !historyError) {
+      fetch(`/api/exercises/${id}/history`)
+        .then(readJson)
+        .then(setHistory)
+        .catch((e: Error) => setHistoryError(e.message));
+    }
+    if (activeTab === 'progress' && records === null && !progressError) {
+      Promise.all([
+        fetch(`/api/records?exerciseId=${encodeURIComponent(id)}`).then(readJson),
+        fetch(`/api/progression/recommendations?exerciseId=${encodeURIComponent(id)}`).then(readJson),
+      ])
+        .then(([r, p]) => {
+          setRecords(r);
+          setProgression(p);
+        })
+        .catch((e: Error) => setProgressError(e.message));
+    }
+  }, [activeTab, id, history, historyError, records, progressError]);
 
   const toggleFavorite = async () => {
     if (!exercise) return;
     const config = exercise.exerciseConfigs?.[0];
     const currentlyFavorite = config?.isFavorite || false;
     try {
-      const res = await fetch('/api/exercise-configs/favorite', {
-        method: currentlyFavorite ? 'DELETE' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ exerciseId: exercise.id }),
-      });
-      if (res.ok && config) {
-        setExercise(prev => prev ? {
-          ...prev,
-          exerciseConfigs: [{ ...config, isFavorite: !currentlyFavorite }]
-        } : null);
-      }
+      const res = currentlyFavorite
+        ? await fetch(`/api/exercise-configs/favorite?exerciseId=${encodeURIComponent(exercise.id)}`, { method: 'DELETE' })
+        : await fetch('/api/exercise-configs/favorite', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ exerciseId: exercise.id }),
+          });
+      await readJson(res);
+      setExercise(prev => prev ? {
+        ...prev,
+        exerciseConfigs: config
+          ? [{ ...config, isFavorite: !currentlyFavorite }]
+          : [{ isFavorite: !currentlyFavorite, defaultSets: 3, defaultReps: '8-12', defaultRest: 90, defaultRPE: 8, defaultWeight: null }],
+      } : null);
     } catch (error) {
-      console.error('Failed to toggle favorite:', error);
+      setActionError(`Could not update favorite: ${(error as Error).message}`);
+    }
+  };
+
+  const shareLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.origin + `/exercises/${id}`);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setActionError('Could not copy link — clipboard access was denied by the browser.');
+    }
+  };
+
+  const deleteExercise = async () => {
+    if (!exercise) return;
+    if (!confirm(`Delete "${exercise.name}" permanently? It will also be removed from your routines and logged workouts. This cannot be undone.`)) return;
+    setBusy(true);
+    try {
+      await readJson(await fetch(`/api/exercises/${exercise.id}`, { method: 'DELETE' }));
+      router.push('/exercises');
+    } catch (error) {
+      setActionError(`Could not delete exercise: ${(error as Error).message}`);
+      setBusy(false);
     }
   };
 
@@ -245,11 +346,28 @@ export default function ExerciseDetailPage({ params }: { params: Promise<{ id: s
     );
   }
 
-  if (!exercise) return notFound();
+  if (!exercise) {
+    return (
+      <div className="p-4 md:p-6 lg:p-8">
+        <Card>
+          <CardContent className="py-12 text-center">
+            <Dumbbell className="w-12 h-12 mx-auto text-text-muted mb-4" />
+            <h2 className="text-xl font-bold text-text-primary mb-2">
+              {loadError?.status === 404 ? 'Exercise not found' : 'Exercise could not be loaded'}
+            </h2>
+            <p className="text-text-secondary mb-4">{loadError?.message}</p>
+            <Button variant="secondary" onClick={() => router.push('/exercises')}>Back to Exercises</Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
 
   const muscles = getMuscles(exercise.category, exercise.muscleGroup);
   const config = exercise.exerciseConfigs?.[0];
   const isFavorite = config?.isFavorite || false;
+  const color = categoryColors[exercise.category.toLowerCase()] ?? 'blue';
+  const bestRecord = (type: string) => (records ?? []).filter(r => r.type === type).sort((a, b) => b.value - a.value)[0];
 
   return (
     <div className="p-4 md:p-6 lg:p-8 space-y-6">
@@ -260,21 +378,21 @@ export default function ExerciseDetailPage({ params }: { params: Promise<{ id: s
         className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4"
       >
         <div className="flex items-start gap-4">
-          <Button variant="ghost" size="icon" onClick={() => window.history.back()}>
+          <Button variant="ghost" size="icon" onClick={() => router.push('/exercises')} aria-label="Back to exercises">
             <ArrowLeft className="w-5 h-5" />
           </Button>
           <div>
             <div className="flex items-center gap-3">
               <div className={cn(
                 'w-14 h-14 rounded-xl flex items-center justify-center',
-                `bg-accent-${categoryColors[exercise.category]}-bg`
+                `bg-accent-${color}-bg`
               )}>
-                <Dumbbell className={cn('w-7 h-7', `text-accent-${categoryColors[exercise.category]}`)} />
+                <Dumbbell className={cn('w-7 h-7', `text-accent-${color}`)} />
               </div>
               <div>
                 <h1 className="text-2xl md:text-3xl font-bold text-text-primary">{exercise.name}</h1>
                 <div className="flex items-center gap-2 mt-1">
-                  <Badge variant={categoryColors[exercise.category] as any} size="sm">
+                  <Badge variant={color as 'red'} size="sm" className="capitalize">
                     {exercise.category}
                   </Badge>
                   <Badge variant="gray" size="sm">{exercise.equipment || 'Bodyweight'}</Badge>
@@ -293,21 +411,30 @@ export default function ExerciseDetailPage({ params }: { params: Promise<{ id: s
           <Button variant="ghost" size="icon" onClick={toggleFavorite} aria-label={isFavorite ? 'Remove from favorites' : 'Add to favorites'}>
             {isFavorite ? <Star className="w-5 h-5 fill-current text-accent-yellow" /> : <StarOff className="w-5 h-5" />}
           </Button>
-          <Button variant="ghost" size="icon">
-            <Share2 className="w-5 h-5" />
+          <Button variant="ghost" size="icon" onClick={shareLink} aria-label="Copy link to this exercise" title={copied ? 'Link copied' : 'Copy link'}>
+            {copied ? <Check className="w-5 h-5 text-accent-green" /> : <Share2 className="w-5 h-5" />}
           </Button>
-          {exercise.isCustom && (
+          {exercise.canEdit && (
             <>
-              <Button variant="ghost" size="icon">
+              <Button variant="ghost" size="icon" onClick={() => setShowEditModal(true)} aria-label="Edit exercise">
                 <Edit className="w-5 h-5" />
               </Button>
-              <Button variant="ghost" size="icon" className="text-red-500 hover:text-red-400">
+              <Button variant="ghost" size="icon" className="text-red-500 hover:text-red-400" disabled={busy} onClick={deleteExercise} aria-label="Delete exercise">
                 <Trash2 className="w-5 h-5" />
               </Button>
             </>
           )}
         </div>
       </motion.div>
+
+      {copied && <p className="text-sm text-accent-green">Link copied to clipboard.</p>}
+      {actionError && (
+        <div role="alert" className="flex items-start gap-2 p-3 rounded-xl border border-accent-red/40 bg-accent-red-bg/20 text-sm text-accent-red">
+          <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+          <span className="flex-1">{actionError}</span>
+          <button className="underline" onClick={() => setActionError(null)}>Dismiss</button>
+        </div>
+      )}
 
       {/* 3D Viewer */}
       <motion.div
@@ -474,7 +601,7 @@ export default function ExerciseDetailPage({ params }: { params: Promise<{ id: s
                       transition={{ delay: 0.3 + i * 0.05 }}
                       className={cn(
                         'px-3 py-1.5 rounded-full text-sm font-medium border',
-                        `border-accent-${categoryColors[exercise.category]}/30 bg-accent-${categoryColors[exercise.category]}-bg text-accent-${categoryColors[exercise.category]}`
+                        `border-accent-${color}/30 bg-accent-${color}-bg text-accent-${color}`
                       )}
                     >
                       {muscle}
@@ -487,50 +614,109 @@ export default function ExerciseDetailPage({ params }: { params: Promise<{ id: s
         )}
 
         {activeTab === 'history' && (
-          <Suspense fallback={<div className="animate-pulse h-64 bg-bg-tertiary rounded-xl" />}>
-            <HistoryChart history={history} />
-          </Suspense>
+          <HistoryChart history={history} error={historyError} />
         )}
 
         {activeTab === 'progress' && (
+          progressError ? (
+            <Card><CardContent className="py-8 text-center text-accent-red text-sm">Could not load progress: {progressError}</CardContent></Card>
+          ) : records === null ? (
+            <div className="animate-pulse h-64 bg-bg-tertiary rounded-xl" />
+          ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Card variant="hover">
               <CardHeader>
                 <CardTitle className="text-lg">Personal Records</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
-                {[
-                  { label: 'Max Weight', value: '—', unit: 'kg', icon: Dumbbell },
-                  { label: 'Max Reps', value: '—', unit: 'reps', icon: RotateCcw },
-                  { label: 'Max Volume', value: '—', unit: 'kg', icon: Target },
-                  { label: 'Best RPE', value: '—', unit: '', icon: Zap },
-                ].map((pr) => (
-                  <div key={pr.label} className="flex items-center justify-between p-3 bg-bg-tertiary/50 rounded-lg">
-                    <div className="flex items-center gap-3">
-                      <pr.icon className="w-5 h-5 text-text-muted" />
-                      <span className="text-text-secondary">{pr.label}</span>
+                {records.length === 0 && (
+                  <p className="text-sm text-text-muted">No records yet. Records are detected when you finish a workout with completed sets of this exercise.</p>
+                )}
+                {RECORD_ROWS.map((row) => {
+                  const best = bestRecord(row.type);
+                  return (
+                    <div key={row.type} className="flex items-center justify-between p-3 bg-bg-tertiary/50 rounded-lg">
+                      <div className="flex items-center gap-3">
+                        <row.icon className="w-5 h-5 text-text-muted" />
+                        <span className="text-text-secondary">{row.label}</span>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-xl font-bold text-text-primary">{best ? best.value : '—'}</p>
+                        <p className="text-xs text-text-muted">
+                          {best ? `${row.unit} • ${new Date(best.date).toLocaleDateString()}` : row.unit}
+                        </p>
+                      </div>
                     </div>
-                    <div className="text-right">
-                      <p className="text-xl font-bold text-text-primary">{pr.value}</p>
-                      <p className="text-xs text-text-muted">{pr.unit}</p>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </CardContent>
             </Card>
             <Card variant="hover">
               <CardHeader>
                 <CardTitle className="text-lg">Progression</CardTitle>
               </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="p-3 bg-bg-tertiary/50 rounded-lg">
-                  <p className="text-text-secondary">Complete more workouts to unlock progression tracking</p>
-                </div>
+              <CardContent className="space-y-3">
+                {!progression || progression.recentSessions.length === 0 ? (
+                  <div className="p-3 bg-bg-tertiary/50 rounded-lg">
+                    <p className="text-text-secondary">No completed sessions with this exercise yet, so there is no progression data.</p>
+                  </div>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-3 gap-3 text-center">
+                      <div className="p-3 bg-bg-tertiary/50 rounded-lg">
+                        <p className="text-xs text-text-muted">Last avg weight</p>
+                        <p className="text-lg font-bold text-text-primary">{progression.currentWeight} kg</p>
+                      </div>
+                      <div className="p-3 bg-bg-tertiary/50 rounded-lg">
+                        <p className="text-xs text-text-muted">Last avg reps</p>
+                        <p className="text-lg font-bold text-text-primary">{progression.currentReps}</p>
+                      </div>
+                      <div className="p-3 bg-bg-tertiary/50 rounded-lg">
+                        <p className="text-xs text-text-muted">Trend</p>
+                        <p className="text-lg font-bold text-text-primary capitalize">{progression.trend}</p>
+                      </div>
+                    </div>
+                    <div className="p-3 bg-bg-tertiary/50 rounded-lg">
+                      <p className="text-sm font-medium text-text-primary">
+                        Next: {progression.recommendation.recommendedSets} × {progression.recommendation.recommendedReps} @ {progression.recommendation.recommendedWeight} kg
+                        <span className="ml-2 text-xs text-text-muted capitalize">({progression.recommendation.action.replace(/_/g, ' ')})</span>
+                      </p>
+                      <p className="text-sm text-text-secondary mt-1">{progression.recommendation.reason}</p>
+                      <p className="text-xs text-text-muted mt-1">Target range {progression.targetRepMin}–{progression.targetRepMax} reps</p>
+                    </div>
+                  </>
+                )}
               </CardContent>
             </Card>
           </div>
+          )
         )}
       </motion.div>
+
+      {showEditModal && (
+        <ExerciseFormModal
+          title="Edit Exercise"
+          submitLabel="Save Changes"
+          initial={{
+            name: exercise.name,
+            category: exercise.category.toLowerCase(),
+            muscleGroup: muscles,
+            equipment: exercise.equipment,
+            instructions: exercise.instructions,
+            videoUrl: exercise.videoUrl,
+          }}
+          onClose={() => setShowEditModal(false)}
+          onSubmit={async (values) => {
+            await readJson(await fetch(`/api/exercises/${exercise.id}`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(values),
+            }));
+            setShowEditModal(false);
+            await fetchExercise();
+          }}
+        />
+      )}
     </div>
   );
 }

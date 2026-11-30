@@ -1,39 +1,46 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withProfile } from '@/lib/api-utils';
-import { lifestyleService } from '@/lib/services';
-import { prisma } from '@/lib/prisma';
+import {
+  lifestyleService,
+  lifestyleGuard,
+  readLifestyleJson,
+  parseLifestyleDay,
+  parseLifestyleRange,
+  parseLifestyleLimit,
+  parseSleepInput,
+} from '@/lib/services/lifestyle';
 
 export async function GET(request: NextRequest) {
-  return withProfile(request, async (profileId) => {
+  return withProfile(request, (profileId) => lifestyleGuard(async () => {
     const { searchParams } = new URL(request.url);
     const date = searchParams.get('date');
-    const limit = searchParams.get('limit') ? parseInt(searchParams.get('limit')!) : undefined;
-    const startDate = searchParams.get('startDate');
-    const endDate = searchParams.get('endDate');
 
     if (date) {
-      const entry = await lifestyleService.getTodaySleep(profileId, new Date(date));
+      const entry = await lifestyleService.getTodaySleep(profileId, parseLifestyleDay(date));
       return NextResponse.json(entry);
     }
 
     const entries = await lifestyleService.getSleep(profileId, {
-      take: limit,
-      startDate: startDate ? new Date(startDate) : undefined,
-      endDate: endDate ? new Date(endDate) : undefined,
+      take: parseLifestyleLimit(searchParams.get('limit')),
+      startDate: parseLifestyleRange(searchParams.get('startDate'), 'start'),
+      endDate: parseLifestyleRange(searchParams.get('endDate'), 'end'),
     });
     return NextResponse.json(entries);
-  });
+  }));
 }
 
+/**
+ * POST { date: yyyy-mm-dd (wake-up day), bedTime: ISO, wakeTime: ISO, quality?, hrv?, rhr?, deepSleep?, remSleep?, lightSleep?, awakeTime?, notes? }
+ * Upserts the entry for that day; duration is computed server-side.
+ */
 export async function POST(request: NextRequest) {
-  return withProfile(request, async (profileId) => {
-    try {
-      const body = await request.json();
-      const entry = await lifestyleService.upsertSleep(profileId, body);
-      return NextResponse.json(entry, { status: 201 });
-    } catch (error) {
-      console.error('Error creating sleep entry:', error);
-      return NextResponse.json({ error: 'Failed to create sleep entry' }, { status: 500 });
-    }
-  });
+  return withProfile(request, (profileId) => lifestyleGuard(async () => {
+    const { data, date } = parseSleepInput(await readLifestyleJson(request), false);
+    const entry = await lifestyleService.upsertSleep(profileId, date!, {
+      ...data,
+      bedTime: data.bedTime!,
+      wakeTime: data.wakeTime!,
+    });
+    return NextResponse.json(entry, { status: 201 });
+  }));
 }

@@ -17,7 +17,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
     return (
       <div className="w-full">
         {label && (
-          <label htmlFor={inputId} className="block text-sm font-medium text-text-secondary mb-2">
+          <label htmlFor={inputId} className="mb-1.5 block text-[13px] font-medium text-text-secondary">
             {label}
           </label>
         )}
@@ -31,7 +31,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             ref={ref}
             id={inputId}
             className={cn(
-              'w-full px-4 py-3 bg-bg-tertiary border rounded-lg text-text-primary placeholder-text-muted transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-offset-0',
+              'h-10 w-full rounded-lg border bg-bg-tertiary px-3 text-[15px] text-text-primary placeholder-text-muted transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-offset-0 disabled:opacity-50',
               icon && 'pl-10',
               error
                 ? 'border-accent-red focus:border-accent-red focus:ring-accent-red/20'
@@ -82,7 +82,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
           ref={ref}
           id={textareaId}
           className={cn(
-            'w-full px-4 py-3 bg-bg-tertiary border rounded-lg text-text-primary placeholder-text-muted transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-offset-0 resize-y min-h-[100px]',
+            'w-full min-h-[96px] resize-y rounded-lg border bg-bg-tertiary px-3 py-2.5 text-[15px] leading-6 text-text-primary placeholder-text-muted transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-offset-0',
             error
               ? 'border-accent-red focus:border-accent-red focus:ring-accent-red/20'
               : 'border-border-primary focus:border-border-focus focus:ring-accent-green/20',

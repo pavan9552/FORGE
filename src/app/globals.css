@@ -1,128 +1,191 @@
 @import "tailwindcss";
 
+/*
+ * FORGE design tokens
+ * -------------------
+ * Colour: deep black/graphite surfaces, one restrained green primary, blue for
+ * hydration, orange for recovery, red reserved for warnings/destructive.
+ * Spacing: Tailwind's default 4px grid (1=4px, 2=8, 3=12, 4=16, 5=20, 6=24,
+ * 8=32, 10=40, 12=48, 16=64). Do NOT override --spacing-* keys — earlier
+ * overrides silently re-mapped p-8/p-10 to 40/64px and inflated every card.
+ * Type scale: text-display 32 · text-title 28 · text-heading 20 ·
+ * text-subheading 17 · text-body 15 · text-caption 13 · text-micro 11.
+ */
 @theme {
-  /* Premium dark theme - Apple-inspired */
-  --color-bg-primary: #0a0a0a;
-  --color-bg-secondary: #111111;
-  --color-bg-tertiary: #1a1a1a;
-  --color-bg-card: #141414;
-  --color-bg-card-hover: #1c1c1c;
+  /* Surfaces */
+  --color-bg-primary: #0b0b0d;
+  --color-bg-secondary: #111214;
+  --color-bg-tertiary: #18191c;
+  --color-bg-card: #131417;
+  --color-bg-card-hover: #191a1e;
+  --color-bg-elevated: #1c1d21;
 
-  --color-border-primary: #2a2a2a;
-  --color-border-secondary: #333333;
-  --color-border-focus: #00d47e;
+  /* Borders */
+  --color-border-primary: #222328;
+  --color-border-secondary: #2d2e34;
+  --color-border-focus: #34c77b;
 
-  --color-text-primary: #ffffff;
-  --color-text-secondary: #a3a3a3;
-  --color-text-muted: #737373;
-  --color-text-inverse: #ffffff;
+  /* Text */
+  --color-text-primary: #f5f5f7;
+  --color-text-secondary: #a1a1aa;
+  --color-text-muted: #6e6e76;
+  --color-text-inverse: #0b0b0d;
 
-  /* Accent colors - refined and restrained */
-  --color-accent-green: #00d47e;
-  --color-accent-green-light: #22e88a;
-  --color-accent-green-dark: #00b86b;
+  /* Primary — restrained green */
+  --color-accent-green: #34c77b;
+  --color-accent-green-light: #5fd99a;
+  --color-accent-green-dark: #26a464;
+  --color-accent-green-bg: rgb(52 199 123 / 0.1);
+  --color-accent-green-border: rgb(52 199 123 / 0.3);
 
-  --color-accent-blue: #00a3ff;
-  --color-accent-blue-light: #33b8ff;
-  --color-accent-blue-dark: #008ce6;
+  /* Hydration — blue */
+  --color-accent-blue: #3b9eff;
+  --color-accent-blue-light: #6cb6ff;
+  --color-accent-blue-dark: #1f83e6;
+  --color-accent-blue-bg: rgb(59 158 255 / 0.1);
+  --color-accent-blue-border: rgb(59 158 255 / 0.3);
 
-  --color-accent-orange: #ff8c00;
-  --color-accent-orange-light: #ff9f33;
-  --color-accent-orange-dark: #e67e00;
+  /* Recovery — orange */
+  --color-accent-orange: #f5a524;
+  --color-accent-orange-light: #f7b955;
+  --color-accent-orange-dark: #d98c0f;
+  --color-accent-orange-bg: rgb(245 165 36 / 0.1);
+  --color-accent-orange-border: rgb(245 165 36 / 0.3);
 
-  --color-accent-red: #ff4444;
-  --color-accent-red-light: #ff6666;
-  --color-accent-red-dark: #e63333;
+  /* Warnings only — red */
+  --color-accent-red: #ff5a4f;
+  --color-accent-red-light: #ff7d74;
+  --color-accent-red-dark: #e5443a;
+  --color-accent-red-bg: rgb(255 90 79 / 0.1);
+  --color-accent-red-border: rgb(255 90 79 / 0.3);
 
-  --color-accent-purple: #a855f7;
-  --color-accent-purple-light: #c084fc;
-  --color-accent-purple-dark: #9333ea;
+  /* Secondary data series */
+  --color-accent-purple: #a78bfa;
+  --color-accent-purple-light: #c4b5fd;
+  --color-accent-purple-dark: #8b6cf0;
+  --color-accent-purple-bg: rgb(167 139 250 / 0.1);
+  --color-accent-purple-border: rgb(167 139 250 / 0.3);
 
-  /* Typography - SF Pro-like system */
-  --font-family-sans: "Inter", "SF Pro Display", -apple-system, BlinkMacSystemFont, sans-serif;
+  /* Typography */
+  --font-sans: var(--font-inter), "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --text-display: 2rem;
+  --text-display--line-height: 2.5rem;
+  --text-display--letter-spacing: -0.02em;
+  --text-title: 1.75rem;
+  --text-title--line-height: 2.25rem;
+  --text-title--letter-spacing: -0.015em;
+  --text-heading: 1.25rem;
+  --text-heading--line-height: 1.75rem;
+  --text-subheading: 1.0625rem;
+  --text-subheading--line-height: 1.5rem;
+  --text-body: 0.9375rem;
+  --text-body--line-height: 1.5rem;
+  --text-caption: 0.8125rem;
+  --text-caption--line-height: 1.125rem;
+  --text-micro: 0.6875rem;
+  --text-micro--line-height: 1rem;
 
-  /* Spacing scale: 2, 4, 8, 12, 16, 20, 24, 32, 40, 48, 64 */
-  --spacing-2: 0.5rem;
-  --spacing-3: 0.75rem;
-  --spacing-4: 1rem;
-  --spacing-5: 1.25rem;
-  --spacing-6: 1.5rem;
-  --spacing-7: 2rem;
-  --spacing-8: 2.5rem;
-  --spacing-9: 3rem;
-  --spacing-10: 4rem;
-
-  /* Border radius - subtle, not excessive */
+  /* Radius */
   --radius-sm: 0.375rem;
   --radius-md: 0.5rem;
   --radius-lg: 0.75rem;
   --radius-xl: 1rem;
   --radius-2xl: 1.25rem;
-  --radius-full: 9999px;
 
-  /* Shadows - subtle, realistic */
-  --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.25);
-  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.3), 0 2px 4px -2px rgba(0, 0, 0, 0.2);
-  --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.3), 0 4px 6px -4px rgba(0, 0, 0, 0.2);
-  --shadow-xl: 0 20px 25px -5px rgba(0, 0, 0, 0.35), 0 8px 10px -6px rgba(0, 0, 0, 0.25);
+  /* Elevation — subtle */
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.3);
+  --shadow-md: 0 4px 12px -2px rgb(0 0 0 / 0.35);
+  --shadow-lg: 0 12px 32px -8px rgb(0 0 0 / 0.5);
+  --shadow-xl: 0 24px 48px -12px rgb(0 0 0 / 0.6);
 
-  /* Transitions */
-  --transition-fast: 150ms ease-out;
-  --transition-normal: 250ms cubic-bezier(0.4, 0, 0.2, 1);
-  --transition-slow: 350ms cubic-bezier(0.4, 0, 0.2, 1);
+  /* Motion */
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @layer base {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ffffff;
+    color-scheme: dark;
+    --background: #0b0b0d;
+    --foreground: #f5f5f7;
+    /* Height of the mobile bottom navigation (incl. safe area); used by
+       full-height pages such as Chat. */
+    --mobile-nav-h: calc(4rem + env(safe-area-inset-bottom));
+    --shell-chrome: calc(var(--mobile-nav-h) + 2.5rem + env(safe-area-inset-top));
   }
 
   * {
     border-color: var(--color-border-primary);
   }
 
+  html {
+    -webkit-text-size-adjust: 100%;
+    overflow-x: hidden;
+  }
+
   body {
     background-color: var(--color-bg-primary);
     color: var(--color-text-primary);
-    font-family: var(--font-family-sans);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.5;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-    font-size: 16px;
-    line-height: 1.5;
+    font-feature-settings: "cv11", "ss01";
+    text-rendering: optimizeLegibility;
+    overflow-x: hidden;
   }
 
-  html {
-    scroll-behavior: smooth;
+  h1, h2, h3, h4 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  /* Visible, consistent keyboard focus */
+  :focus-visible {
+    outline: 2px solid var(--color-accent-green);
+    outline-offset: 2px;
+  }
+
+  button:not(:disabled), [role="button"]:not([aria-disabled="true"]), a {
+    cursor: pointer;
   }
 
   ::selection {
-    background-color: rgba(0, 212, 126, 0.2);
+    background-color: rgb(52 199 123 / 0.25);
     color: var(--color-text-primary);
   }
 
   ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+    width: 10px;
+    height: 10px;
   }
-
   ::-webkit-scrollbar-track {
-    background-color: var(--color-bg-secondary);
+    background: transparent;
   }
-
   ::-webkit-scrollbar-thumb {
-    background-color: var(--color-border-secondary);
+    background-color: #2a2b30;
+    border: 3px solid transparent;
+    background-clip: padding-box;
     border-radius: 9999px;
-    transition: background-color 150ms ease-out;
   }
-
   ::-webkit-scrollbar-thumb:hover {
-    background-color: var(--color-border-primary);
+    background-color: #3a3b41;
   }
 
-  ::-webkit-scrollbar-corner {
-    background-color: var(--color-bg-secondary);
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    opacity: 0.4;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }
 
@@ -130,23 +193,28 @@
   .text-balance {
     text-wrap: balance;
   }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .pt-safe {
+    padding-top: env(safe-area-inset-top);
+  }
 
   .animate-fade-in {
-    animation: fadeIn 0.3s ease-out;
+    animation: fadeIn 0.25s var(--ease-out-soft);
   }
-
   .animate-slide-up {
-    animation: slideUp 0.4s ease-out;
+    animation: slideUp 0.3s var(--ease-out-soft);
   }
-
   .animate-slide-down {
-    animation: slideDown 0.3s ease-out;
+    animation: slideDown 0.25s var(--ease-out-soft);
   }
-
   .animate-scale-in {
-    animation: scaleIn 0.2s ease-out;
+    animation: scaleIn 0.18s var(--ease-out-soft);
   }
-
   .animate-pulse-soft {
     animation: pulseSoft 2s ease-in-out infinite;
   }
@@ -155,63 +223,45 @@
     from { opacity: 0; }
     to { opacity: 1; }
   }
-
   @keyframes slideUp {
-    from { opacity: 0; transform: translateY(10px); }
+    from { opacity: 0; transform: translateY(8px); }
     to { opacity: 1; transform: translateY(0); }
   }
-
   @keyframes slideDown {
-    from { opacity: 0; transform: translateY(-10px); }
+    from { opacity: 0; transform: translateY(-8px); }
     to { opacity: 1; transform: translateY(0); }
   }
-
   @keyframes scaleIn {
-    from { opacity: 0; transform: scale(0.95); }
+    from { opacity: 0; transform: scale(0.97); }
     to { opacity: 1; transform: scale(1); }
   }
-
   @keyframes pulseSoft {
     0%, 100% { opacity: 1; }
     50% { opacity: 0.6; }
   }
 
+  /* Legacy helpers kept for pages that still reference them (toned down). */
   .glass {
-    background-color: color-mix(in srgb, var(--color-bg-card) 80%, transparent);
-    backdrop-filter: blur(24px);
-    border: 1px solid color-mix(in srgb, var(--color-border-primary) 50%, transparent);
+    background-color: color-mix(in srgb, var(--color-bg-card) 92%, transparent);
+    backdrop-filter: blur(16px);
+    border: 1px solid var(--color-border-primary);
   }
-
   .gradient-green {
-    background: linear-gradient(to right, var(--color-accent-green), var(--color-accent-green-light));
+    background: var(--color-accent-green);
   }
-
   .gradient-blue {
-    background: linear-gradient(to right, var(--color-accent-blue), var(--color-accent-blue-light));
+    background: var(--color-accent-blue);
   }
-
   .gradient-orange {
-    background: linear-gradient(to right, var(--color-accent-orange), var(--color-accent-orange-light));
+    background: var(--color-accent-orange);
   }
-
   .gradient-text-green {
-    background: linear-gradient(to right, var(--color-accent-green), var(--color-accent-green-light));
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+    color: var(--color-accent-green);
   }
-
   .gradient-text-blue {
-    background: linear-gradient(to right, var(--color-accent-blue), var(--color-accent-blue-light));
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+    color: var(--color-accent-blue);
   }
-
   .gradient-text-orange {
-    background: linear-gradient(to right, var(--color-accent-orange), var(--color-accent-orange-light));
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+    color: var(--color-accent-orange);
   }
 }

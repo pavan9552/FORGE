@@ -15,18 +15,33 @@ export interface PlateCalculationResult {
   difference: number;
 }
 
+export type OneRMFormula = 'epley' | 'brzycki' | 'lander' | 'lombardi' | 'mayhew' | 'oconnor' | 'wathan';
+
 export interface OneRMResult {
   epley: number;
-  brzycki: number;
-  lander: number;
+  /** null when reps are outside the formula's valid range */
+  brzycki: number | null;
+  lander: number | null;
   lombardi: number;
   mayhew: number;
   oconnor: number;
   wathan: number;
+  /** Mean of the formulas that are valid for this rep count */
   average: number;
   reps: number;
   weight: number;
+  /** Formulas excluded because the rep count is outside their valid range */
+  excluded: OneRMFormula[];
+  /** false when reps > ONE_RM_RELIABLE_REPS (estimates get much less accurate) */
+  reliable: boolean;
 }
+
+/** Rep-based 1RM formulas are validated for low reps; accuracy drops sharply beyond ~10-12. */
+export const ONE_RM_RELIABLE_REPS = 10;
+/** Brzycki and Lander diverge (and eventually divide by ~0) at high reps; exclude them above this. */
+export const ONE_RM_BRZYCKI_LANDER_MAX_REPS = 12;
+/** Hard upper limit accepted by the estimator. */
+export const ONE_RM_MAX_REPS = 15;
 
 /**
  * Standard Olympic plate weights (in kg)
@@ -62,7 +77,7 @@ export function calculatePlates(
   }
 
   const platesPerSide: Plate[] = [];
-  let remainingWeight = weightPerSide;
+  let remainingWeight = weightPerSide + 1e-9; // tolerate float error
 
   // Greedy algorithm - use largest plates first
   for (const plateWeight of availablePlates) {
@@ -76,13 +91,14 @@ export function calculatePlates(
   }
 
   const actualLoadedWeight = platesPerSide.reduce((sum, p) => sum + p.weight * p.count, 0) * 2;
-  const actualTotalWeight = actualLoadedWeight + barbellWeight;
+  // Round away floating-point noise from fractional plates (e.g. 1.25, 0.5).
+  const actualTotalWeight = Math.round((actualLoadedWeight + barbellWeight) * 1000) / 1000;
 
   return {
     platesPerSide,
     totalWeight: targetWeight,
     actualWeight: actualTotalWeight,
-    difference: targetWeight - actualTotalWeight,
+    difference: Math.round((targetWeight - actualTotalWeight) * 1000) / 1000,
   };
 }
 
@@ -93,56 +109,48 @@ export function calculatePlates(
  * @returns OneRMResult with estimates from multiple formulas
  */
 export function calculateOneRM(weight: number, reps: number): OneRMResult {
-  if (reps <= 1) {
+  const r = Math.max(1, Math.min(ONE_RM_MAX_REPS, Math.round(reps)));
+  const round1 = (n: number) => Math.round(n * 10) / 10;
+
+  if (r === 1) {
     return {
-      epley: weight,
-      brzycki: weight,
-      lander: weight,
-      lombardi: weight,
-      mayhew: weight,
-      oconnor: weight,
-      wathan: weight,
-      average: weight,
-      reps,
-      weight,
+      epley: weight, brzycki: weight, lander: weight, lombardi: weight, mayhew: weight, oconnor: weight, wathan: weight,
+      average: weight, reps: r, weight, excluded: [], reliable: true,
     };
   }
 
   // Epley: 1RM = weight * (1 + reps/30)
-  const epley = weight * (1 + reps / 30);
-
-  // Brzycki: 1RM = weight * 36 / (37 - reps)
-  const brzycki = (weight * 36) / (37 - reps);
-
-  // Lander: 1RM = weight * (100 / (101.3 - 2.67 * reps))
-  const lander = (weight * 100) / (101.3 - 2.67 * reps);
-
+  const epley = weight * (1 + r / 30);
+  // Brzycki: 1RM = weight * 36 / (37 - reps)   (valid for low reps only)
+  const brzycki = r <= ONE_RM_BRZYCKI_LANDER_MAX_REPS ? (weight * 36) / (37 - r) : null;
+  // Lander: 1RM = weight * 100 / (101.3 - 2.67123 * reps)   (valid for low reps only)
+  const lander = r <= ONE_RM_BRZYCKI_LANDER_MAX_REPS ? (weight * 100) / (101.3 - 2.67123 * r) : null;
   // Lombardi: 1RM = weight * reps^0.1
-  const lombardi = weight * Math.pow(reps, 0.1);
-
+  const lombardi = weight * Math.pow(r, 0.1);
   // Mayhew: 1RM = (100 * weight) / (52.2 + 41.9 * e^(-0.055 * reps))
-  const mayhew = (100 * weight) / (52.2 + 41.9 * Math.exp(-0.055 * reps));
-
+  const mayhew = (100 * weight) / (52.2 + 41.9 * Math.exp(-0.055 * r));
   // O'Connor: 1RM = weight * (1 + 0.025 * reps)
-  const oconnor = weight * (1 + 0.025 * reps);
-
+  const oconnor = weight * (1 + 0.025 * r);
   // Wathan: 1RM = (100 * weight) / (48.8 + 53.8 * e^(-0.075 * reps))
-  const wathan = (100 * weight) / (48.8 + 53.8 * Math.exp(-0.075 * reps));
+  const wathan = (100 * weight) / (48.8 + 53.8 * Math.exp(-0.075 * r));
 
-  const estimates = [epley, brzycki, lander, lombardi, mayhew, oconnor, wathan];
-  const average = estimates.reduce((sum, val) => sum + val, 0) / estimates.length;
+  const valid = [epley, brzycki, lander, lombardi, mayhew, oconnor, wathan].filter((v): v is number => v !== null);
+  const average = valid.reduce((sum, val) => sum + val, 0) / valid.length;
+  const excluded: OneRMFormula[] = brzycki === null ? ['brzycki', 'lander'] : [];
 
   return {
-    epley: Math.round(epley * 10) / 10,
-    brzycki: Math.round(brzycki * 10) / 10,
-    lander: Math.round(lander * 10) / 10,
-    lombardi: Math.round(lombardi * 10) / 10,
-    mayhew: Math.round(mayhew * 10) / 10,
-    oconnor: Math.round(oconnor * 10) / 10,
-    wathan: Math.round(wathan * 10) / 10,
-    average: Math.round(average * 10) / 10,
-    reps,
+    epley: round1(epley),
+    brzycki: brzycki === null ? null : round1(brzycki),
+    lander: lander === null ? null : round1(lander),
+    lombardi: round1(lombardi),
+    mayhew: round1(mayhew),
+    oconnor: round1(oconnor),
+    wathan: round1(wathan),
+    average: round1(average),
+    reps: r,
     weight,
+    excluded,
+    reliable: r <= ONE_RM_RELIABLE_REPS,
   };
 }
 
@@ -176,34 +184,23 @@ export function calculateTrainingPercentages(oneRM: number) {
 }
 
 /**
- * Get RPE-based weight adjustments
+ * Weight for a target RPE and rep count, from a 1RM.
+ *
+ * Uses reps-in-reserve: a set of `reps` at RPE `rpe` is treated as an all-out set of
+ * `reps + (10 - rpe)` reps, then Epley is inverted: weight = 1RM / (1 + effectiveReps / 30).
+ * (Single discount — the RPE is not applied a second time as a %1RM factor.)
+ *
  * @param oneRM - 1RM value
- * @param targetRPE - Target RPE (6-10)
- * @param reps - Target reps
- * @returns Estimated weight for target RPE and reps
+ * @param targetRPE - Target RPE (5-10, half steps allowed)
+ * @param reps - Target reps (>= 1)
+ * @returns Weight rounded to 0.5
  */
 export function calculateRPEWeight(oneRM: number, targetRPE: number, reps: number): number {
-  // RPE to %1RM mapping (approximate)
-  const rpeToPercent: Record<number, number> = {
-    10: 1.0,
-    9.5: 0.96,
-    9: 0.93,
-    8.5: 0.9,
-    8: 0.87,
-    7.5: 0.84,
-    7: 0.81,
-    6.5: 0.78,
-    6: 0.75,
-  };
-
-  const percent = rpeToPercent[targetRPE] || rpeToPercent[8];
-  const baseWeight = oneRM * percent;
-
-  // Adjust for reps using Epley formula inverse
-  // weight = 1RM / (1 + reps/30)
-  const adjustedWeight = baseWeight / (1 + reps / 30);
-
-  return Math.round(adjustedWeight * 2) / 2;
+  const rpe = Math.max(5, Math.min(10, targetRPE));
+  const effectiveReps = Math.max(1, Math.round(reps)) + (10 - rpe);
+  // A true single at RPE 10 is the 1RM itself.
+  const weight = effectiveReps <= 1 ? oneRM : oneRM / (1 + effectiveReps / 30);
+  return Math.round(weight * 2) / 2;
 }
 
 /**

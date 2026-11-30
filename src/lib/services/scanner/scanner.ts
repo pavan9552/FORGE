@@ -1,14 +1,26 @@
 import { prisma } from '@/lib/prisma';
-import type { Prisma } from '@prisma/client';
+import { computeFoodMacros, visibleFoodWhere } from '@/lib/services/nutrition';
 
+/** Human-readable reason shown whenever image recognition is requested. */
+export const NO_MODEL_MESSAGE = 'No on-device recognition model installed. Image scanning is unavailable; search the food database or enter a barcode instead.';
+
+/**
+ * A food from the local database. `per100` holds the stored per-100 g (or ml)
+ * values; calories/protein/carbs/fat/fiber are for `portionGrams`.
+ */
 export interface ScannedFood {
+  foodId?: string;
   name: string;
+  brand?: string | null;
   confidence: number;
   calories: number;
   protein: number;
   carbs: number;
   fat: number;
   fiber?: number;
+  per100: { calories: number; protein: number; carbs: number; fat: number; fiber?: number; unit: 'g' | 'ml' };
+  servingSize?: number | null;
+  servingUnit?: string | null;
   portionGrams: number;
   portionDescription: string;
   alternatives: string[];
@@ -57,9 +69,13 @@ class ScannerService {
   }
 
   private async discoverModels() {
-    // In the future, this would scan a local models directory
-    // For now, no models are available
-    console.log('[Scanner] No local AI models found. Using fallback workflows.');
+    // No model loader is implemented, so nothing is ever registered: image
+    // recognition is unavailable and scanFood/scanEquipment always report that.
+  }
+
+  /** True only if a loaded model exists for the given kind (currently never). */
+  hasModel(kind: 'food' | 'equipment'): boolean {
+    return Array.from(this.models.values()).some(m => m.loaded && (m.type === kind || m.type === 'both'));
   }
 
   async loadModel(modelId: string): Promise<boolean> {
@@ -96,7 +112,7 @@ class ScannerService {
       success: true,
       data: [],
       fallbackUsed: true,
-      error: 'No local food recognition model available. Please identify food manually.',
+      error: NO_MODEL_MESSAGE,
     };
   }
 
@@ -122,38 +138,57 @@ class ScannerService {
       success: true,
       data: [],
       fallbackUsed: true,
-      error: 'No local equipment recognition model available. Please select equipment manually.',
+      error: 'No on-device recognition model installed. Image scanning is unavailable; search the equipment reference list instead.',
     };
   }
 
-  // Get food from database by name (fallback search)
-  async searchFoodDatabase(query: string): Promise<ScannedFood[]> {
-    const foods = await prisma.food.findMany({
-      where: {
-        OR: [
-          { name: { contains: query } },
-          { brand: { contains: query } },
-        ],
-      },
-      include: { category: true },
-      take: 10,
-    });
-
-    return foods.map(food => ({
+  /** Map a Food row to a ScannedFood with macros for one default serving. */
+  private toScannedFood(food: { id: string; name: string; brand: string | null; calories: number; protein: number; carbs: number; fat: number; fiber: number | null; servingSize: number | null; servingUnit: string | null }): ScannedFood {
+    // Macros are stored per 100 g (per 100 ml for liquids, density assumed 1).
+    const portionGrams = food.servingSize && food.servingSize > 0 ? food.servingSize : 100;
+    const macros = computeFoodMacros(food, portionGrams, 'g');
+    const baseUnit = food.servingUnit === 'ml' ? 'ml' : 'g';
+    return {
+      foodId: food.id,
       name: food.name,
+      brand: food.brand,
       confidence: 1.0,
-      calories: food.calories,
-      protein: food.protein,
-      carbs: food.carbs,
-      fat: food.fat,
+      ...macros,
       fiber: food.fiber ?? undefined,
-      portionGrams: food.servingSize ?? 100,
-      portionDescription: `${food.servingSize ?? 100}g`,
+      per100: { calories: food.calories, protein: food.protein, carbs: food.carbs, fat: food.fat, fiber: food.fiber ?? undefined, unit: baseUnit },
+      servingSize: food.servingSize,
+      servingUnit: food.servingUnit,
+      portionGrams,
+      portionDescription: `${portionGrams} ${baseUnit}`,
       alternatives: [],
-    }));
+    };
   }
 
-  // Get equipment from database (predefined list)
+  /** Search built-in foods + this profile's custom foods by name/brand. */
+  async searchFoodDatabase(profileId: string, query: string): Promise<ScannedFood[]> {
+    const foods = await prisma.food.findMany({
+      where: {
+        AND: [
+          visibleFoodWhere(profileId),
+          { OR: [{ name: { contains: query } }, { brand: { contains: query } }] },
+        ],
+      },
+      orderBy: { name: 'asc' },
+      take: 20,
+    });
+    return foods.map(f => this.toScannedFood(f));
+  }
+
+  /** Exact barcode lookup among foods visible to the profile. */
+  async lookupBarcode(profileId: string, barcode: string): Promise<ScannedFood[]> {
+    const food = await prisma.food.findFirst({ where: { barcode, ...visibleFoodWhere(profileId) } });
+    return food ? [this.toScannedFood(food)] : [];
+  }
+
+  /**
+   * Search the STATIC equipment reference list (hardcoded below). This is not
+   * detection and not a database table — just reference data for manual lookup.
+   */
   async searchEquipmentDatabase(query: string): Promise<ScannedEquipment[]> {
     const equipmentList = [
       {
@@ -256,21 +291,6 @@ class ScannerService {
       exercises: eq.exercises,
       alternatives: [],
     }));
-  }
-
-  // Calculate nutrition for a portion
-  calculateNutrition(food: ScannedFood, portionGrams: number): ScannedFood {
-    const ratio = portionGrams / food.portionGrams;
-    return {
-      ...food,
-      calories: Math.round(food.calories * ratio),
-      protein: Math.round(food.protein * ratio * 10) / 10,
-      carbs: Math.round(food.carbs * ratio * 10) / 10,
-      fat: Math.round(food.fat * ratio * 10) / 10,
-      fiber: food.fiber ? Math.round(food.fiber * ratio * 10) / 10 : undefined,
-      portionGrams,
-      portionDescription: `${portionGrams}g`,
-    };
   }
 
   // Get available models status

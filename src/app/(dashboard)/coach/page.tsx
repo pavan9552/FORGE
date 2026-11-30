@@ -1,5 +1,7 @@
 'use client';
 
+import Link from 'next/link';
+
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
@@ -160,11 +162,6 @@ export default function CoachPage() {
   const [data, setData] = useState<CoachData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([
-    { role: 'assistant', content: "Hey! I'm your FORGE coach. I've analyzed your data and have personalized insights for you. What would you like to focus on?", time: '—' },
-  ]);
-  const [chatInput, setChatInput] = useState('');
-  const [chatLoading, setChatLoading] = useState(false);
   const [expandedInsights, setExpandedInsights] = useState<Set<string>>(new Set());
 
   const fetchData = async () => {
@@ -186,40 +183,6 @@ export default function CoachPage() {
     fetchData();
   }, []);
 
-  const handleChatSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!chatInput.trim() || chatLoading) return;
-
-    const userMessage = chatInput.trim();
-    const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-
-    setChatMessages(prev => [...prev, { role: 'user', content: userMessage, time }]);
-    setChatInput('');
-    setChatLoading(true);
-
-    // Simple rule-based responses for common questions
-    let response = "I'm analyzing your data to give you a personalized answer. Try asking about protein, sleep, workout progression, or recovery.";
-
-    const lower = userMessage.toLowerCase();
-    if (!data) {
-      response = "No data loaded yet. Please refresh the page.";
-    } else if (lower.includes('protein') || lower.includes('macro')) {
-      response = `Your protein target is ${data.profile.targetProtein || 'N/A'}g. You're averaging ${data.summary.nutrition.avgProtein || 'N/A'}g (${data.summary.nutrition.adherenceScore || 0}% adherence). ${data.summary.nutrition.avgProtein < (data.profile.targetProtein || 180) ? 'Gap: ' + Math.round((data.profile.targetProtein || 180) - data.summary.nutrition.avgProtein) + 'g. Add protein to each meal.' : 'Great job hitting your target!'}`;
-    } else if (lower.includes('sleep') || lower.includes('hrv')) {
-      response = `Sleep: ${data.summary.sleep.avgDuration || 'N/A'}h avg, quality ${data.summary.sleep.avgQuality || 'N/A'}/10. ${data.summary.sleep.avgDuration < 7 ? 'Below 7h target - prioritize sleep window.' : 'Good sleep duration.'} Readiness: ${data.summary.readiness.avgScore || 'N/A'}/100.`;
-    } else if (lower.includes('workout') || lower.includes('train') || lower.includes('progression') || lower.includes('overload')) {
-      const ready = data.progressions?.filter((p: any) => p.recommendation.progressionStatus === 'ready_for_weight').length || 0;
-      const needsReps = data.progressions?.filter((p: any) => p.recommendation.progressionStatus === 'needs_more_reps').length || 0;
-      response = `Workout frequency: ${data.summary.workouts.completed || 0}/week. ${ready > 0 ? ready + ' exercise(s) ready for weight increase. ' : ''}${needsReps > 0 ? needsReps + ' need more reps first. ' : ''}Volume: ${data.summary.workouts.totalVolume || 0}kg this week.`;
-    } else if (lower.includes('weight') || lower.includes('fat loss') || lower.includes('recomp')) {
-      response = `Weight: ${data.summary.weight.change !== null ? (data.summary.weight.change > 0 ? '+' : '') + data.summary.weight.change.toFixed(1) + 'kg' : 'N/A'} this week. 7-day avg: ${data.summary.weight.rollingAvgStart?.toFixed(1) || 'N/A'} → ${data.summary.weight.rollingAvgEnd?.toFixed(1) || 'N/A'}kg. Protein: ${data.summary.nutrition.avgProtein || 'N/A'}g.`;
-    } else if (lower.includes('recover') || lower.includes('readiness') || lower.includes('deload')) {
-      response = `Readiness: ${data.summary.readiness.avgScore || 'N/A'}/100 (${data.summary.readiness.daysTracked || 0} days tracked). ${data.summary.readiness.avgScore < 50 ? 'Low - consider deload or active recovery.' : data.summary.readiness.avgScore > 80 ? 'High - good week to push intensity.' : 'Moderate - train smart.'}`;
-    }
-
-    setChatMessages(prev => [...prev, { role: 'assistant', content: response, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }]);
-    setChatLoading(false);
-  };
 
   const toggleInsight = (id: string) => {
     setExpandedInsights(prev => {
@@ -358,7 +321,7 @@ export default function CoachPage() {
 
                           <div className="mt-3 flex items-center gap-3">
                             {insight.actionable && insight.action && (
-                              <Button variant="secondary" size="sm" onClick={() => setChatInput(insight.action || '')}>
+                              <Button variant="secondary" size="sm" onClick={() => { window.location.href = '/chat'; }}>
                                 {insight.action}
                                 <ArrowRight className="w-3 h-3 ml-1" />
                               </Button>
@@ -398,60 +361,25 @@ export default function CoachPage() {
                 <div><p className="text-2xl font-bold text-text-primary">{summary.steps.avgSteps.toLocaleString()}</p><p className="text-xs text-text-muted">Avg Steps</p></div>
                 <div><p className="text-2xl font-bold text-text-primary">{summary.sleep.avgDuration}h</p><p className="text-xs text-text-muted">Avg Sleep</p></div>
                 <div><p className="text-2xl font-bold text-text-primary">{summary.water.avgLiters}L</p><p className="text-xs text-text-muted">Avg Water</p></div>
-                <div><p className="text-2xl font-bold text-text-primary {summary.weight.change !== null && summary.weight.change < 0 ? 'text-accent-green' : summary.weight.change !== null && summary.weight.change > 0 ? 'text-accent-red' : ''}">{summary.weight.change !== null ? (summary.weight.change > 0 ? '+' : '') + summary.weight.change.toFixed(1) : '—'}kg</p><p className="text-xs text-text-muted">Weight Δ</p></div>
+                <div><p className={cn('text-2xl font-bold text-text-primary', summary.weight.change !== null && summary.weight.change < 0 && 'text-accent-green', summary.weight.change !== null && summary.weight.change > 0 && 'text-accent-red')}>{summary.weight.change !== null ? (summary.weight.change > 0 ? '+' : '') + summary.weight.change.toFixed(1) : '—'}kg</p><p className="text-xs text-text-muted">Weight Δ</p></div>
               </div>
             </CardContent>
           </Card>
         </motion.div>
       )}
 
-      {/* Chat Interface */}
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, delay: 0.4 }}>
-        <Card variant="default">
-          <CardHeader className="pb-3"><h3 className="text-lg font-bold text-text-primary">Chat with Coach</h3></CardHeader>
-          <CardContent className="p-0">
-            <div className="h-96 flex flex-col">
-              <div className="flex-1 overflow-y-auto p-4 space-y-4">
-                {chatMessages.map((msg, index) => (
-                  <motion.div key={index} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, delay: index * 0.05 }} className={cn('flex gap-3', msg.role === 'user' && 'flex-row-reverse')}>
-                    <div className={cn('w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0', msg.role === 'assistant' ? 'bg-accent-purple-bg' : 'bg-accent-green-bg')}>
-                      {msg.role === 'assistant' ? <Bot className="w-4 h-4 text-accent-purple" /> : <User className="w-4 h-4 text-accent-green" />}
-                    </div>
-                    <div className={cn('max-w-[75%]', msg.role === 'user' ? 'text-right' : '')}>
-                      <div className={cn('inline-block px-4 py-2 rounded-2xl text-sm', msg.role === 'assistant' ? 'bg-bg-tertiary text-text-primary' : 'bg-accent-green text-bg-primary')}>{msg.content}</div>
-                      <p className={cn('mt-1 text-xs text-text-muted', msg.role === 'user' ? 'text-right' : '')}>{msg.time}</p>
-                    </div>
-                  </motion.div>
-                ))}
-              </div>
-              <div className="border-t border-border-primary p-4">
-                <form onSubmit={handleChatSubmit} className="flex gap-2">
-                  <Input
-                    placeholder="Ask about protein, sleep, progression, recovery, weight trends..."
-                    value={chatInput}
-                    onChange={(e) => setChatInput(e.target.value)}
-                    className="flex-1"
-                    disabled={chatLoading}
-                  />
-                  <Button variant="secondary" size="sm" type="submit" disabled={chatLoading || !chatInput.trim()}>
-                    <ArrowRight className="w-4 h-4" />
-                  </Button>
-                </form>
-                <p className="mt-2 text-xs text-text-muted text-center">
-                  Try: "Adjust my macros for recomp" • "Explain my HRV trend" • "Why is my bench stalled?" • "Should I deload?"
-                </p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </motion.div>
-
-      {/* Future Features */}
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, delay: 0.5 }} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        <Card variant="hover" className="border-border-secondary/50"><CardHeader><div className="flex items-center gap-3"><div className="w-10 h-10 rounded-xl bg-bg-tertiary flex items-center justify-center"><TrendingUp className="w-5 h-5 text-text-muted" /></div><div><h3 className="text-lg font-bold text-text-primary">Program Generator</h3><p className="text-sm text-text-muted">AI-built periodized programs</p></div></div></CardHeader><CardContent className="flex items-center justify-between"><span className="text-text-secondary">Coming Soon</span><Badge variant="gray" size="sm">Planned</Badge></CardContent></Card>
-        <Card variant="hover" className="border-border-secondary/50"><CardHeader><div className="flex items-center gap-3"><div className="w-10 h-10 rounded-xl bg-bg-tertiary flex items-center justify-center"><Target className="w-5 h-5 text-text-muted" /></div><div><h3 className="text-lg font-bold text-text-primary">Form Analysis</h3><p className="text-sm text-text-muted">Video upload + pose estimation</p></div></div></CardHeader><CardContent className="flex items-center justify-between"><span className="text-text-secondary">Coming Soon</span><Badge variant="gray" size="sm">Planned</Badge></CardContent></Card>
-        <Card variant="hover" className="border-border-secondary/50"><CardHeader><div className="flex items-center gap-3"><div className="w-10 h-10 rounded-xl bg-bg-tertiary flex items-center justify-center"><Brain className="w-5 h-5 text-text-muted" /></div><div><h3 className="text-lg font-bold text-text-primary">Adaptive Periodization</h3><p className="text-sm text-text-muted">Auto-adjust based on readiness</p></div></div></CardHeader><CardContent className="flex items-center justify-between"><span className="text-text-secondary">Coming Soon</span><Badge variant="gray" size="sm">Planned</Badge></CardContent></Card>
-      </motion.div>
+      {/* Assistant — the real chat lives on /chat (shared engine, persisted history). */}
+      <Card variant="default" padding="md">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="min-w-0">
+            <h3 className="text-[17px] font-semibold text-text-primary">Ask the FORGE assistant</h3>
+            <p className="mt-0.5 text-[13px] text-text-secondary">Questions about your data, workout and food logging, and coaching answers — with conversation history.</p>
+          </div>
+          <Link href="/chat" className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg bg-accent-green px-4 text-[14px] font-medium text-text-inverse hover:opacity-90">
+            Open assistant <ArrowRight className="h-4 w-4" />
+          </Link>
+        </div>
+      </Card>
     </div>
   );
 }

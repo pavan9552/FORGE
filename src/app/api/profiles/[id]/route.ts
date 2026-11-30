@@ -1,6 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withProfile } from '@/lib/api-utils';
 import { prisma } from '@/lib/prisma';
+import { validateProfileInput } from '../_validate';
+
+/** Returns the owning user of the active profile, with ids of all their profiles. */
+async function getOwner(activeProfileId: string) {
+  const active = await prisma.profile.findUnique({ where: { id: activeProfileId }, select: { userId: true } });
+  if (!active) return null;
+  return prisma.user.findUnique({
+    where: { id: active.userId },
+    include: { profiles: { select: { id: true }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }] } },
+  });
+}
 
 export async function GET(
   request: NextRequest,
@@ -8,6 +19,10 @@ export async function GET(
 ) {
   return withProfile(request, async (profileId) => {
     const { id } = await params;
+    const user = await getOwner(profileId);
+    if (!user || !user.profiles.some((p) => p.id === id)) {
+      return NextResponse.json({ error: 'Profile not found' }, { status: 404 });
+    }
     const profile = await prisma.profile.findUnique({
       where: { id },
       include: {
@@ -27,7 +42,7 @@ export async function GET(
       return NextResponse.json({ error: 'Profile not found' }, { status: 404 });
     }
 
-    return NextResponse.json(profile);
+    return NextResponse.json({ ...profile, isActive: user.activeProfileId === id });
   });
 }
 
@@ -36,50 +51,42 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   return withProfile(request, async (profileId) => {
+    const { id } = await params;
+    let body: unknown;
     try {
-      const { id } = await params;
-      const body = await request.json();
-      const { name, avatar, age, height, weight, fitnessGoal, fitnessLevel, activityLevel, targetCalories, targetProtein, targetCarbs, targetFat, targetFiber, targetSteps, targetWater, targetSleep, isActive, sortOrder } = body;
-
-      // Verify profile belongs to current user
-      const user = await prisma.user.findFirst({
-        where: { profiles: { some: { id: profileId } } },
-        include: { profiles: true },
-      });
-
-      if (!user || !user.profiles.some(p => p.id === id)) {
-        return NextResponse.json({ error: 'Profile not found' }, { status: 404 });
-      }
-
-      const updatedProfile = await prisma.profile.update({
-        where: { id },
-        data: {
-          ...(name && { name }),
-          ...(avatar && { avatar }),
-          ...(age !== undefined && { age }),
-          ...(height !== undefined && { height }),
-          ...(weight !== undefined && { weight }),
-          ...(fitnessGoal && { fitnessGoal }),
-          ...(fitnessLevel && { fitnessLevel }),
-          ...(activityLevel && { activityLevel }),
-          ...(targetCalories !== undefined && { targetCalories }),
-          ...(targetProtein !== undefined && { targetProtein }),
-          ...(targetCarbs !== undefined && { targetCarbs }),
-          ...(targetFat !== undefined && { targetFat }),
-          ...(targetFiber !== undefined && { targetFiber }),
-          ...(targetSteps !== undefined && { targetSteps }),
-          ...(targetWater !== undefined && { targetWater }),
-          ...(targetSleep !== undefined && { targetSleep }),
-          ...(isActive !== undefined && { isActive }),
-          ...(sortOrder !== undefined && { sortOrder }),
-        },
-      });
-
-      return NextResponse.json(updatedProfile);
-    } catch (error) {
-      console.error('Error updating profile:', error);
-      return NextResponse.json({ error: 'Failed to update profile' }, { status: 500 });
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
     }
+
+    const user = await getOwner(profileId);
+    if (!user || !user.profiles.some((p) => p.id === id)) {
+      return NextResponse.json({ error: 'Profile not found' }, { status: 404 });
+    }
+
+    const { data, errors } = validateProfileInput(body, { requireName: false });
+    if (errors.length) {
+      return NextResponse.json({ error: errors.join('; '), errors }, { status: 400 });
+    }
+    if (Object.keys(data).length === 0) {
+      return NextResponse.json({ error: 'No updatable fields provided' }, { status: 400 });
+    }
+
+    const updatedProfile = await prisma.profile.update({
+      where: { id },
+      data,
+    });
+
+    // Mirror nutrition targets to the legacy Settings row for backward compatibility.
+    const legacy: Record<string, number | null> = {};
+    for (const key of ['targetCalories', 'targetProtein', 'targetCarbs', 'targetFat', 'targetFiber'] as const) {
+      if (key in data) legacy[key] = data[key] as number | null;
+    }
+    if (Object.keys(legacy).length) {
+      await prisma.settings.updateMany({ where: { profileId: id }, data: legacy });
+    }
+
+    return NextResponse.json({ ...updatedProfile, isActive: user.activeProfileId === id });
   });
 }
 
@@ -88,48 +95,33 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   return withProfile(request, async (profileId) => {
-    try {
-      const { id } = await params;
+    const { id } = await params;
 
-      // Verify profile belongs to current user
-      const user = await prisma.user.findFirst({
-        where: { profiles: { some: { id: profileId } } },
-        include: { profiles: true },
-      });
-
-      if (!user || !user.profiles.some(p => p.id === id)) {
-        return NextResponse.json({ error: 'Profile not found' }, { status: 404 });
-      }
-
-      // Prevent deleting the last profile
-      if (user.profiles.length <= 1) {
-        return NextResponse.json(
-          { error: 'Cannot delete the only profile' },
-          { status: 400 }
-        );
-      }
-
-      // Check if this is the active profile
-      const isActive = user.activeProfileId === id;
-
-      // Delete the profile (cascade will handle related data)
-      await prisma.profile.delete({ where: { id } });
-
-      // If deleted profile was active, set another as active
-      if (isActive) {
-        const remainingProfile = user.profiles.find(p => p.id !== id);
-        if (remainingProfile) {
-          await prisma.user.update({
-            where: { id: user.id },
-            data: { activeProfileId: remainingProfile.id },
-          });
-        }
-      }
-
-      return NextResponse.json({ success: true });
-    } catch (error) {
-      console.error('Error deleting profile:', error);
-      return NextResponse.json({ error: 'Failed to delete profile' }, { status: 500 });
+    const user = await getOwner(profileId);
+    if (!user || !user.profiles.some((p) => p.id === id)) {
+      return NextResponse.json({ error: 'Profile not found' }, { status: 404 });
     }
+
+    if (user.profiles.length <= 1) {
+      return NextResponse.json({ error: 'Cannot delete the only profile' }, { status: 400 });
+    }
+
+    const wasActive = (user.activeProfileId ?? profileId) === id;
+    const nextActiveId = wasActive
+      ? user.profiles.find((p) => p.id !== id)!.id
+      : user.activeProfileId ?? profileId;
+
+    await prisma.$transaction(async (tx) => {
+      if (wasActive) {
+        // Move the active pointer first (activeProfileId is a unique FK).
+        await tx.user.update({ where: { id: user.id }, data: { activeProfileId: nextActiveId } });
+      }
+      await tx.profile.delete({ where: { id } });
+      // Keep Profile.isActive in sync with User.activeProfileId.
+      await tx.profile.updateMany({ where: { userId: user.id }, data: { isActive: false } });
+      await tx.profile.update({ where: { id: nextActiveId }, data: { isActive: true } });
+    });
+
+    return NextResponse.json({ success: true, activeProfileId: nextActiveId });
   });
 }

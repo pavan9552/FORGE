@@ -1,16 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withProfile, DEFAULT_PROFILE_ID } from '@/lib/api-utils';
-import { workoutRoutineService } from '@/lib/services';
+import { withProfile } from '@/lib/api-utils';
+import { workoutRoutineService, ServiceError, validate, ROUTINE_TYPES } from '@/lib/services/workout-routine';
+
+function errorResponse(error: unknown) {
+  if (error instanceof ServiceError) {
+    return NextResponse.json({ error: error.message }, { status: error.status });
+  }
+  throw error;
+}
 
 export async function GET(request: NextRequest) {
   return withProfile(request, async (profileId) => {
     const { searchParams } = new URL(request.url);
     const template = searchParams.get('template');
 
-    const where: any = { profileId };
-    if (template === 'true') where.isTemplate = true;
-
-    const routines = await workoutRoutineService.getAll(profileId, { where });
+    const routines = await workoutRoutineService.getAll(profileId, {
+      where: template === 'true' ? { isTemplate: true } : undefined,
+    });
     return NextResponse.json(routines);
   });
 }
@@ -18,26 +24,21 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   return withProfile(request, async (profileId) => {
     try {
-      const body = await request.json();
-      const { exercises, ...routineData } = body;
+      const body = await validate.json(request);
+      const exercises = validate.routineExercises(body.exercises) ?? [];
+      if (exercises.some(e => e.id)) throw new ServiceError('New routines cannot reference existing routine exercises', 400);
 
       const routine = await workoutRoutineService.create(profileId, {
-        ...routineData,
-        exercises: exercises?.map((ex: any, index: number) => ({
-          order: ex.order ?? index + 1,
-          sets: ex.sets,
-          reps: ex.reps,
-          restTime: ex.restTime,
-          rpe: ex.rpe,
-          notes: ex.notes,
-          exerciseId: ex.exerciseId,
-        })) ?? [],
+        name: validate.reqString(body.name, 'Name', 120),
+        description: validate.optString(body.description, 'Description', 2000) ?? null,
+        type: body.type === undefined ? 'custom' : validate.oneOf(body.type, 'type', ROUTINE_TYPES),
+        isTemplate: validate.optBool(body.isTemplate, 'isTemplate') ?? false,
+        exercises,
       });
 
       return NextResponse.json(routine, { status: 201 });
     } catch (error) {
-      console.error('Error creating routine:', error);
-      return NextResponse.json({ error: 'Failed to create routine' }, { status: 500 });
+      return errorResponse(error);
     }
   });
 }

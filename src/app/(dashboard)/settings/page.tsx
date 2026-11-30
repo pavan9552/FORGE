@@ -1,14 +1,21 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import { User, Scale, Dumbbell, Bell, Palette, Database, Download, Upload, Trash2, Shield, Moon, Sun, RotateCcw, Key, Globe, HelpCircle, Info, ChevronRight, Apple, Flame, BarChart2, TrendingUp, Bot, Image, Loader2, AlertCircle, FileJson, FileSpreadsheet, HardDrive, Zap, Target, Layers, Settings as SettingsIcon } from 'lucide-react';
+import Link from 'next/link';
+import {
+  User, Scale, Target, Bell, Palette, Database, Info, Moon, Sun, RotateCcw, Apple, Flame, BarChart2,
+  TrendingUp, Bot, Loader2, AlertCircle, FileJson, Dumbbell, CheckCircle2, Cpu, Plug, Users,
+} from 'lucide-react';
 import { Card, CardContent, CardHeader } from '@/components/ui';
 import { Button } from '@/components/ui';
 import { Badge } from '@/components/ui';
 import { Input } from '@/components/ui';
 import { cn } from '@/lib/utils';
-import { useState } from 'react';
-import { useSettings } from '@/hooks/useSettings';
+import { toDateKey } from '@/lib/dates';
+import { useEffect, useRef, useState } from 'react';
+import { useSettings, type ProfileFields, type SaveStatus, type AppPreferences, type UnitsPrefs, type NotificationPrefs } from '@/hooks/useSettings';
+import { LocalAISettings } from '@/components/settings/LocalAISettings';
+import { IntegrationsSettings } from '@/components/settings/IntegrationsSettings';
 
 interface Section {
   id: string;
@@ -19,29 +26,31 @@ interface Section {
 
 const sections: Section[] = [
   { id: 'profile', label: 'Profile', icon: User, color: 'blue' },
+  { id: 'targets', label: 'Daily Targets', icon: Target, color: 'red' },
   { id: 'units', label: 'Units & Measures', icon: Scale, color: 'green' },
-  { id: 'training', label: 'Training', icon: Dumbbell, color: 'red' },
   { id: 'notifications', label: 'Notifications', icon: Bell, color: 'orange' },
   { id: 'appearance', label: 'Appearance', icon: Palette, color: 'purple' },
-  { id: 'data', label: 'Data & Privacy', icon: Database, color: 'blue' },
-  { id: 'advanced', label: 'Advanced', icon: Shield, color: 'gray' },
+  { id: 'localai', label: 'Local AI', icon: Cpu, color: 'purple' },
+  { id: 'integrations', label: 'Integrations', icon: Plug, color: 'blue' },
+  { id: 'data', label: 'Data & Backup', icon: Database, color: 'blue' },
+  { id: 'about', label: 'About', icon: Info, color: 'gray' },
 ];
 
-const units: Array<{ key: keyof UnitsState; label: string; options: string[]; default: string }> = [
-  { key: 'weight', label: 'Weight', options: ['kg', 'lbs'], default: 'kg' },
-  { key: 'height', label: 'Height', options: ['cm', 'ft/in'], default: 'cm' },
-  { key: 'distance', label: 'Distance', options: ['km', 'mi'], default: 'km' },
-  { key: 'energy', label: 'Energy', options: ['kcal', 'kJ'], default: 'kcal' },
-  { key: 'temperature', label: 'Temperature', options: ['°C', '°F'], default: '°C' },
+const unitRows: Array<{ key: keyof UnitsPrefs; label: string; options: string[] }> = [
+  { key: 'weight', label: 'Weight', options: ['kg', 'lbs'] },
+  { key: 'height', label: 'Height', options: ['cm', 'ft/in'] },
+  { key: 'distance', label: 'Distance', options: ['km', 'mi'] },
+  { key: 'energy', label: 'Energy', options: ['kcal', 'kJ'] },
+  { key: 'temperature', label: 'Temperature', options: ['°C', '°F'] },
 ];
 
-const themes: Array<{ key: string; label: string; description: string; icon: React.ComponentType<{ className?: string; size?: number }> }> = [
+const themes: Array<{ key: AppPreferences['appearance']['theme']; label: string; description: string; icon: React.ComponentType<{ className?: string; size?: number }> }> = [
   { key: 'system', label: 'System', description: 'Match OS preference', icon: RotateCcw },
   { key: 'dark', label: 'Dark', description: 'Always dark mode', icon: Moon },
   { key: 'light', label: 'Light', description: 'Always light mode', icon: Sun },
 ];
 
-const accentColors = [
+const accentColors: Array<{ key: AppPreferences['appearance']['accentColor']; label: string; color: string }> = [
   { key: 'green', label: 'Emerald', color: 'var(--color-accent-green)' },
   { key: 'blue', label: 'Blue', color: 'var(--color-accent-blue)' },
   { key: 'orange', label: 'Amber', color: 'var(--color-accent-orange)' },
@@ -49,62 +58,205 @@ const accentColors = [
   { key: 'purple', label: 'Violet', color: '#A855F7' },
 ];
 
+// Values match the Profile schema.
+const ACTIVITY_LEVELS = [
+  { value: 'sedentary', label: 'Sedentary (little/no exercise)', factor: 1.2 },
+  { value: 'light', label: 'Light (1-3 days/week)', factor: 1.375 },
+  { value: 'moderate', label: 'Moderate (3-5 days/week)', factor: 1.55 },
+  { value: 'very_active', label: 'Very Active (6-7 days/week)', factor: 1.725 },
+  { value: 'extra_active', label: 'Extra Active (athlete/physical job)', factor: 1.9 },
+];
+const FITNESS_GOALS = [
+  { value: 'fat_loss', label: 'Fat Loss', factor: 0.85 },
+  { value: 'muscle_gain', label: 'Muscle Gain', factor: 1.1 },
+  { value: 'maintenance', label: 'Maintenance', factor: 1.0 },
+  { value: 'strength', label: 'Strength', factor: 1.05 },
+  { value: 'endurance', label: 'Endurance', factor: 1.1 },
+];
+const FITNESS_LEVELS = [
+  { value: 'beginner', label: 'Beginner' },
+  { value: 'intermediate', label: 'Intermediate' },
+  { value: 'advanced', label: 'Advanced' },
+];
+
+const SELECT_CLASS =
+  'w-full px-4 py-3 bg-bg-tertiary border border-border-primary rounded-xl text-text-primary focus:outline-none focus:ring-2 focus:ring-accent-blue focus:border-transparent';
+
+function StatusPill({ status, idleText }: { status: SaveStatus; idleText?: string }) {
+  if (status.state === 'saving') {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-sm text-text-muted" role="status">
+        <Loader2 className="w-4 h-4 animate-spin" /> Saving…
+      </span>
+    );
+  }
+  if (status.state === 'saved') {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-sm text-accent-green" role="status">
+        <CheckCircle2 className="w-4 h-4" /> Saved
+      </span>
+    );
+  }
+  if (status.state === 'error') {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-sm text-accent-red" role="alert">
+        <AlertCircle className="w-4 h-4" /> Error: {status.message}
+      </span>
+    );
+  }
+  return idleText ? <span className="text-sm text-text-muted">{idleText}</span> : null;
+}
+
+function NotAppliedNote({ children }: { children: React.ReactNode }) {
+  return (
+    <Card variant="default" className="border-accent-orange-border/50 bg-accent-orange-bg/10">
+      <CardContent className="p-4">
+        <div className="flex items-start gap-3">
+          <div className="w-8 h-8 rounded-lg bg-accent-orange-bg flex items-center justify-center flex-shrink-0">
+            <Info className="w-4 h-4 text-accent-orange" />
+          </div>
+          <div>
+            <p className="font-medium text-text-primary">Preference saved — not yet applied across the app</p>
+            <p className="text-sm text-text-muted mt-1">{children}</p>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Number input that keeps a local text draft so users can clear / type freely. */
+function NumberField({
+  value,
+  onChange,
+  step,
+  placeholder,
+  min,
+  max,
+  integer,
+  label,
+}: {
+  value: number | null;
+  onChange: (v: number | null) => void;
+  step?: string;
+  placeholder?: string;
+  min?: number;
+  max?: number;
+  integer?: boolean;
+  label: string;
+}) {
+  const [draft, setDraft] = useState(value == null ? '' : String(value));
+  const [invalid, setInvalid] = useState<string | null>(null);
+  const lastValue = useRef(value);
+
+  // Sync when the value changes from outside (e.g. reload).
+  useEffect(() => {
+    if (value !== lastValue.current) {
+      lastValue.current = value;
+      setDraft(value == null ? '' : String(value));
+    }
+  }, [value]);
+
+  return (
+    <div>
+      <label className="block text-sm font-medium text-text-secondary mb-2">{label}</label>
+      <Input
+        type="number"
+        inputMode={integer ? 'numeric' : 'decimal'}
+        step={step}
+        min={min}
+        max={max}
+        value={draft}
+        placeholder={placeholder}
+        aria-invalid={!!invalid}
+        onChange={(e) => {
+          const text = e.target.value;
+          setDraft(text);
+          if (text.trim() === '') {
+            setInvalid(null);
+            lastValue.current = null;
+            onChange(null);
+            return;
+          }
+          const n = Number(text);
+          if (!Number.isFinite(n)) {
+            setInvalid('Not a number');
+            return;
+          }
+          if ((min !== undefined && n < min) || (max !== undefined && n > max)) {
+            setInvalid(`Must be between ${min} and ${max}`);
+            return;
+          }
+          setInvalid(null);
+          const v = integer ? Math.round(n) : n;
+          lastValue.current = v;
+          onChange(v);
+        }}
+      />
+      {invalid && <p className="mt-1 text-xs text-accent-red">{invalid} — not saved</p>}
+    </div>
+  );
+}
+
 export default function SettingsPage() {
   const [activeSection, setActiveSection] = useState('profile');
-  const { settings, loading, saving, error, saveProfile, saveUnits, saveNotifications, saveAppearance, refetch } = useSettings();
-
-  const profile = settings.profile;
-  const selectedUnits = settings.units;
-  const theme = settings.appearance.theme;
-  const accentColor = settings.appearance.accentColor;
-  const notifications = settings.notifications;
-
-  const setProfile = (updater: React.SetStateAction<typeof profile>) => {
-    const newProfile = typeof updater === 'function' ? updater(profile) : updater;
-    saveProfile(newProfile);
-  };
-
-  const setSelectedUnits = (updater: React.SetStateAction<typeof selectedUnits>) => {
-    const newUnits = typeof updater === 'function' ? updater(selectedUnits) : updater;
-    saveUnits(newUnits);
-  };
-
-  const setTheme = (newTheme: string) => {
-    saveAppearance({ theme: newTheme });
-  };
-
-  const setAccentColor = (newColor: string) => {
-    saveAppearance({ accentColor: newColor });
-  };
-
-  const setNotifications = (updater: React.SetStateAction<typeof notifications>) => {
-    const newNotifications = typeof updater === 'function' ? updater(notifications) : updater;
-    saveNotifications(newNotifications);
-  };
+  const s = useSettings();
 
   const renderSection = () => {
-    if (loading) {
+    if (s.loading) {
       return (
         <div className="flex items-center justify-center h-64">
           <Loader2 className="w-8 h-8 text-accent-blue animate-spin" />
         </div>
       );
     }
+    if (s.loadError || !s.profile || !s.prefs) {
+      return (
+        <Card variant="default">
+          <CardContent className="p-6 text-center space-y-3">
+            <p className="text-accent-red">Couldn&apos;t load settings: {s.loadError ?? 'Unknown error'}</p>
+            <Button variant="secondary" onClick={s.reload}>Retry</Button>
+          </CardContent>
+        </Card>
+      );
+    }
     switch (activeSection) {
       case 'profile':
-        return <ProfileSection profile={profile} setProfile={setProfile} />;
+        return <ProfileSection profile={s.profile} update={s.updateProfile} status={s.profileStatus} />;
+      case 'targets':
+        return <TargetsSection profile={s.profile} update={s.updateProfile} status={s.profileStatus} />;
       case 'units':
-        return <UnitsSection units={units} selectedUnits={selectedUnits} setSelectedUnits={setSelectedUnits} />;
-      case 'training':
-        return <TrainingSection />;
+        return <UnitsSection units={s.prefs.units} save={(u) => s.savePrefs({ units: u })} status={s.prefsStatus} />;
       case 'notifications':
-        return <NotificationsSection notifications={notifications} setNotifications={setNotifications} />;
+        return <NotificationsSection notifications={s.prefs.notifications} save={(n) => s.savePrefs({ notifications: n })} status={s.prefsStatus} />;
       case 'appearance':
-        return <AppearanceSection theme={theme} setTheme={setTheme} accentColor={accentColor} setAccentColor={setAccentColor} themes={themes} accentColors={accentColors} />;
+        return (
+          <AppearanceSection
+            prefs={s.prefs}
+            setTheme={(theme) => s.savePrefs({ appearance: { theme } })}
+            setAccentColor={(accentColor) => s.savePrefs({ appearance: { accentColor } })}
+            reset={s.resetPrefs}
+            status={s.prefsStatus}
+          />
+        );
+      case 'localai':
+        return (
+          <Card variant="default">
+            <CardHeader><h2 className="text-xl font-bold text-text-primary">Local AI</h2></CardHeader>
+            <CardContent><LocalAISettings /></CardContent>
+          </Card>
+        );
+      case 'integrations':
+        return (
+          <Card variant="default">
+            <CardHeader><h2 className="text-xl font-bold text-text-primary">Integrations</h2></CardHeader>
+            <CardContent><IntegrationsSettings /></CardContent>
+          </Card>
+        );
       case 'data':
-        return <DataSection />;
-      case 'advanced':
-        return <AdvancedSection />;
+        return <DataSection profileName={s.profile.name} />;
+      case 'about':
+        return <AboutSection />;
       default:
         return null;
     }
@@ -113,20 +265,17 @@ export default function SettingsPage() {
   return (
     <div className="p-4 md:p-6 lg:p-8">
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }} className="mb-8">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-4">
           <div>
             <h1 className="text-3xl md:text-4xl font-bold text-text-primary">Settings</h1>
-            <p className="mt-1 text-text-secondary">Customize your FORGE experience</p>
+            <p className="mt-1 text-text-secondary">
+              {s.profile ? (
+                <>Editing profile <span className="font-medium text-text-primary">{s.profile.name || 'Unnamed'}</span> · </>
+              ) : null}
+              <Link href="/settings/profiles" className="underline hover:text-text-primary">Manage profiles</Link>
+            </p>
           </div>
-          {saving && (
-            <Loader2 className="w-6 h-6 text-accent-blue animate-spin" />
-          )}
         </div>
-        {error && (
-          <div className="mt-3 p-3 bg-accent-red-bg/20 border border-accent-red-border/50 rounded-lg text-accent-red text-sm">
-            {error}
-          </div>
-        )}
       </motion.div>
 
       <div className="flex flex-col lg:flex-row gap-6">
@@ -139,8 +288,10 @@ export default function SettingsPage() {
                   variant={activeSection === section.id ? 'primary' : 'ghost'}
                   size="sm"
                   className={cn('w-full justify-start gap-3', activeSection === section.id && 'shadow-lg')}
-                  onClick={() => setActiveSection(section.id)}
-                  style={activeSection === section.id ? { boxShadow: `0 4px 20px var(--color-accent-${section.color})/30` } : undefined}
+                  onClick={() => {
+                    void s.flushProfile();
+                    setActiveSection(section.id);
+                  }}
                 >
                   <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ backgroundColor: `var(--color-accent-${section.color}-bg)` }}>
                     <section.icon className={`w-4.5 h-4.5 text-[var(--color-accent-${section.color})]`} />
@@ -148,17 +299,6 @@ export default function SettingsPage() {
                   <span className="font-medium">{section.label}</span>
                 </Button>
               ))}
-            </CardContent>
-          </Card>
-
-          <Card variant="default" className="mt-4">
-            <CardContent className="p-4 text-center">
-              <p className="text-xs text-text-muted">FORGE v1.0.0-beta</p>
-              <p className="text-xs text-text-muted mt-1">Phase 2 • Local-first</p>
-              <div className="mt-3 flex items-center justify-center gap-2 text-xs text-text-muted">
-                <Info className="w-3.5 h-3.5" />
-                <span>No cloud • No auth • Your data</span>
-              </div>
             </CardContent>
           </Card>
         </motion.div>
@@ -171,56 +311,35 @@ export default function SettingsPage() {
   );
 }
 
-interface Profile {
-  name: string;
-  email: string;
-  height: number;
-  weight: number;
-  age: number;
-  gender: string;
-  activityLevel: string;
-  goal: string;
-}
+type Update = (changes: Partial<ProfileFields>) => void;
 
-function ProfileSection({ profile, setProfile }: { profile: Profile; setProfile: React.Dispatch<React.SetStateAction<Profile>> }) {
-  const handleInputChange = (field: keyof Profile, value: string | number) => {
-    setProfile(prev => ({ ...prev, [field]: value }));
-  };
+function ProfileSection({ profile, update, status }: { profile: ProfileFields; update: Update; status: SaveStatus }) {
+  const activityKnown = !profile.activityLevel || ACTIVITY_LEVELS.some((a) => a.value === profile.activityLevel);
+  const goalKnown = !profile.fitnessGoal || FITNESS_GOALS.some((g) => g.value === profile.fitnessGoal);
 
-  const handleSelectChange = (field: keyof Profile, value: string) => {
-    setProfile(prev => ({ ...prev, [field]: value }));
-  };
-
-  // Calculate metrics based on profile
-  const heightM = profile.height / 100;
-  const bmi = profile.weight / (heightM * heightM);
-  const bmr = profile.gender === 'male'
-    ? 88.362 + (13.397 * profile.weight) + (4.799 * profile.height) - (5.677 * profile.age)
-    : 447.593 + (9.247 * profile.weight) + (3.098 * profile.height) - (4.330 * profile.age);
-  const activityMultipliers: Record<string, number> = {
-    sedentary: 1.2,
-    lightly_active: 1.375,
-    moderately_active: 1.55,
-    very_active: 1.725,
-    extra_active: 1.9,
-  };
-  const tdee = bmr * (activityMultipliers[profile.activityLevel] || 1.55);
-  const goalMultipliers: Record<string, number> = {
-    lose_fat: 0.85,
-    build_muscle: 1.1,
-    recomp: 1.0,
-    maintain: 1.0,
-    strength: 1.05,
-    endurance: 1.1,
-  };
-  const target = tdee * (goalMultipliers[profile.goal] || 1.0);
+  // Calculated metrics only when all inputs are present (no invented defaults).
+  const { height, weight, age, gender } = profile;
+  const hasBody = height != null && weight != null && height > 0;
+  const bmi = hasBody ? weight! / ((height! / 100) ** 2) : null;
+  const canBmr = hasBody && age != null && (gender === 'male' || gender === 'female');
+  // Mifflin-St Jeor
+  const bmr = canBmr ? 10 * weight! + 6.25 * height! - 5 * age! + (gender === 'male' ? 5 : -161) : null;
+  const activity = ACTIVITY_LEVELS.find((a) => a.value === profile.activityLevel);
+  const tdee = bmr != null && activity ? bmr * activity.factor : null;
+  const goal = FITNESS_GOALS.find((g) => g.value === profile.fitnessGoal);
+  const suggested = tdee != null && goal ? tdee * goal.factor : null;
 
   return (
     <div className="space-y-6">
       <Card variant="default">
         <CardHeader>
-          <h2 className="text-xl font-bold text-text-primary">Profile</h2>
-          <p className="text-sm text-text-muted">Your personal information and fitness profile</p>
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-bold text-text-primary">Profile</h2>
+              <p className="text-sm text-text-muted">Saved to this profile automatically as you type</p>
+            </div>
+            <StatusPill status={status} />
+          </div>
         </CardHeader>
         <CardContent className="space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -228,105 +347,65 @@ function ProfileSection({ profile, setProfile }: { profile: Profile; setProfile:
               <label className="block text-sm font-medium text-text-secondary mb-2">Name</label>
               <Input
                 value={profile.name}
-                onChange={(e) => handleInputChange('name', e.target.value)}
-                placeholder="Your name"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-text-secondary mb-2">Email</label>
-              <Input
-                type="email"
-                value={profile.email}
-                onChange={(e) => handleInputChange('email', e.target.value)}
-                placeholder="your@email.com"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-text-secondary mb-2">Age</label>
-              <Input
-                type="number"
-                value={profile.age}
-                onChange={(e) => handleInputChange('age', parseInt(e.target.value) || 0)}
-                placeholder="28"
+                maxLength={50}
+                // An empty name is rejected by the server and the error is shown.
+                onChange={(e) => update({ name: e.target.value })}
+                placeholder="Profile name"
               />
             </div>
             <div>
               <label className="block text-sm font-medium text-text-secondary mb-2">Gender</label>
-              <select
-                value={profile.gender}
-                onChange={(e) => handleSelectChange('gender', e.target.value)}
-                className="w-full px-4 py-3 bg-bg-tertiary border border-border-primary rounded-xl text-text-primary focus:outline-none focus:ring-2 focus:ring-accent-blue focus:border-transparent"
-              >
+              <select value={profile.gender ?? ''} onChange={(e) => update({ gender: e.target.value || null })} className={SELECT_CLASS}>
+                <option value="">Not set</option>
                 <option value="male">Male</option>
                 <option value="female">Female</option>
                 <option value="other">Other</option>
-                <option value="prefer_not">Prefer not to say</option>
               </select>
             </div>
+            <NumberField label="Age" value={profile.age} integer min={1} max={120} onChange={(v) => update({ age: v })} />
+            <NumberField label="Height (cm)" value={profile.height} min={50} max={300} step="0.5" onChange={(v) => update({ height: v })} />
+            <NumberField label="Weight (kg)" value={profile.weight} min={20} max={500} step="0.1" onChange={(v) => update({ weight: v })} />
             <div>
-              <label className="block text-sm font-medium text-text-secondary mb-2">Height (cm)</label>
-              <Input
-                type="number"
-                value={profile.height}
-                onChange={(e) => handleInputChange('height', parseInt(e.target.value) || 0)}
-                placeholder="178"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-text-secondary mb-2">Weight (kg)</label>
-              <Input
-                type="number"
-                step="0.1"
-                value={profile.weight}
-                onChange={(e) => handleInputChange('weight', parseFloat(e.target.value) || 0)}
-                placeholder="82.5"
-              />
+              <label className="block text-sm font-medium text-text-secondary mb-2">Experience</label>
+              <select value={profile.fitnessLevel ?? ''} onChange={(e) => update({ fitnessLevel: e.target.value || null })} className={SELECT_CLASS}>
+                <option value="">Not set</option>
+                {FITNESS_LEVELS.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
+              </select>
             </div>
           </div>
           <div>
             <label className="block text-sm font-medium text-text-secondary mb-2">Activity Level</label>
-            <select
-              value={profile.activityLevel}
-              onChange={(e) => handleSelectChange('activityLevel', e.target.value)}
-              className="w-full px-4 py-3 bg-bg-tertiary border border-border-primary rounded-xl text-text-primary focus:outline-none focus:ring-2 focus:ring-accent-blue focus:border-transparent"
-            >
-              <option value="sedentary">Sedentary (little/no exercise)</option>
-              <option value="lightly_active">Lightly Active (1-3 days/week)</option>
-              <option value="moderately_active">Moderately Active (3-5 days/week)</option>
-              <option value="very_active">Very Active (6-7 days/week)</option>
-              <option value="extra_active">Extra Active (athlete/physical job)</option>
+            <select value={profile.activityLevel ?? ''} onChange={(e) => update({ activityLevel: e.target.value || null })} className={SELECT_CLASS}>
+              <option value="">Not set</option>
+              {!activityKnown && <option value={profile.activityLevel!} disabled>{profile.activityLevel} (old value — please choose)</option>}
+              {ACTIVITY_LEVELS.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}
             </select>
           </div>
           <div>
             <label className="block text-sm font-medium text-text-secondary mb-2">Primary Goal</label>
-            <select
-              value={profile.goal}
-              onChange={(e) => handleSelectChange('goal', e.target.value)}
-              className="w-full px-4 py-3 bg-bg-tertiary border border-border-primary rounded-xl text-text-primary focus:outline-none focus:ring-2 focus:ring-accent-blue focus:border-transparent"
-            >
-              <option value="lose_fat">Lose Fat</option>
-              <option value="build_muscle">Build Muscle</option>
-              <option value="recomp">Body Recomposition</option>
-              <option value="maintain">Maintain</option>
-              <option value="strength">Strength Focus</option>
-              <option value="endurance">Endurance Focus</option>
+            <select value={profile.fitnessGoal ?? ''} onChange={(e) => update({ fitnessGoal: e.target.value || null })} className={SELECT_CLASS}>
+              <option value="">Not set</option>
+              {!goalKnown && <option value={profile.fitnessGoal!} disabled>{profile.fitnessGoal} (old value — please choose)</option>}
+              {FITNESS_GOALS.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
             </select>
-          </div>
-          <div className="pt-4 border-t border-border-primary">
-            <Button variant="secondary" onClick={() => {}}>Saved</Button>
           </div>
         </CardContent>
       </Card>
 
       <Card variant="default">
-        <CardHeader><h2 className="text-xl font-bold text-text-primary">Calculated Metrics</h2><p className="text-sm text-text-muted">Auto-calculated from your profile</p></CardHeader>
+        <CardHeader>
+          <h2 className="text-xl font-bold text-text-primary">Calculated Metrics</h2>
+          <p className="text-sm text-text-muted">
+            BMR uses Mifflin-St Jeor (needs height, weight, age and male/female). TDEE = BMR × activity factor. Suggested calories = TDEE × goal factor.
+          </p>
+        </CardHeader>
         <CardContent>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             {[
-              { label: 'BMI', value: bmi.toFixed(1), unit: '', desc: bmi < 18.5 ? 'Underweight' : bmi < 25 ? 'Normal' : bmi < 30 ? 'Overweight' : 'Obese' },
-              { label: 'BMR', value: Math.round(bmr).toLocaleString(), unit: 'kcal', desc: 'Basal Metabolic Rate' },
-              { label: 'TDEE', value: Math.round(tdee).toLocaleString(), unit: 'kcal', desc: 'Total Daily Energy Exp.' },
-              { label: 'Target', value: Math.round(target).toLocaleString(), unit: 'kcal', desc: 'Goal calories' },
+              { label: 'BMI', value: bmi != null ? bmi.toFixed(1) : '—', unit: '', desc: bmi == null ? 'Needs height & weight' : bmi < 18.5 ? 'Underweight' : bmi < 25 ? 'Normal' : bmi < 30 ? 'Overweight' : 'Obese' },
+              { label: 'BMR', value: bmr != null ? Math.round(bmr).toLocaleString() : '—', unit: bmr != null ? 'kcal' : '', desc: bmr != null ? 'Basal Metabolic Rate' : 'Needs age & male/female' },
+              { label: 'TDEE', value: tdee != null ? Math.round(tdee).toLocaleString() : '—', unit: tdee != null ? 'kcal' : '', desc: tdee != null ? `× ${activity!.factor} activity` : 'Needs BMR & activity level' },
+              { label: 'Suggested', value: suggested != null ? Math.round(suggested).toLocaleString() : '—', unit: suggested != null ? 'kcal' : '', desc: suggested != null ? `× ${goal!.factor} for ${goal!.label}` : 'Needs TDEE & goal' },
             ].map((metric) => (
               <div key={metric.label} className="p-4 bg-bg-tertiary/50 rounded-xl">
                 <p className="text-xs font-medium text-text-muted uppercase tracking-wider">{metric.label}</p>
@@ -341,269 +420,158 @@ function ProfileSection({ profile, setProfile }: { profile: Profile; setProfile:
   );
 }
 
-interface UnitsState {
-  weight: string;
-  height: string;
-  distance: string;
-  energy: string;
-  temperature: string;
-}
-
-function UnitsSection({ units, selectedUnits, setSelectedUnits }: { units: Array<{ key: keyof UnitsState; label: string; options: string[] }>; selectedUnits: UnitsState; setSelectedUnits: React.Dispatch<React.SetStateAction<UnitsState>> }) {
+function TargetsSection({ profile, update, status }: { profile: ProfileFields; update: Update; status: SaveStatus }) {
   return (
     <div className="space-y-6">
       <Card variant="default">
-        <CardHeader><h2 className="text-xl font-bold text-text-primary">Units & Measurements</h2><p className="text-sm text-text-muted">Choose your preferred measurement system</p></CardHeader>
+        <CardHeader>
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-bold text-text-primary">Daily Targets</h2>
+              <p className="text-sm text-text-muted">Used by the dashboard, nutrition and analytics. Leave empty for no target.</p>
+            </div>
+            <StatusPill status={status} />
+          </div>
+        </CardHeader>
         <CardContent className="space-y-4">
-          {units.map((unit) => (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+            <NumberField label="Calories (kcal)" value={profile.targetCalories} integer min={0} max={20000} step="50" onChange={(v) => update({ targetCalories: v })} />
+            <NumberField label="Protein (g)" value={profile.targetProtein} min={0} max={2000} step="5" onChange={(v) => update({ targetProtein: v })} />
+            <NumberField label="Carbs (g)" value={profile.targetCarbs} min={0} max={3000} step="5" onChange={(v) => update({ targetCarbs: v })} />
+            <NumberField label="Fat (g)" value={profile.targetFat} min={0} max={1000} step="5" onChange={(v) => update({ targetFat: v })} />
+            <NumberField label="Fiber (g)" value={profile.targetFiber} min={0} max={500} step="1" onChange={(v) => update({ targetFiber: v })} />
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <NumberField label="Steps" value={profile.targetSteps} integer min={0} max={200000} step="500" onChange={(v) => update({ targetSteps: v })} />
+            <NumberField label="Water (L)" value={profile.targetWater} min={0} max={20} step="0.25" onChange={(v) => update({ targetWater: v })} />
+            <NumberField label="Sleep (h)" value={profile.targetSleep} min={0} max={24} step="0.5" onChange={(v) => update({ targetSleep: v })} />
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <label className="relative inline-flex items-center cursor-pointer">
+      <input type="checkbox" aria-label={label} checked={checked} onChange={(e) => onChange(e.target.checked)} className="sr-only peer" />
+      <div className="w-11 h-6 bg-bg-tertiary peer-focus:ring-4 peer-focus:ring-accent-blue peer-checked:bg-accent-green rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all" />
+    </label>
+  );
+}
+
+function UnitsSection({ units, save, status }: { units: UnitsPrefs; save: (u: Partial<UnitsPrefs>) => void; status: SaveStatus }) {
+  return (
+    <div className="space-y-6">
+      <Card variant="default">
+        <CardHeader>
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-bold text-text-primary">Units & Measurements</h2>
+              <p className="text-sm text-text-muted">Your preferred display units</p>
+            </div>
+            <StatusPill status={status} />
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {unitRows.map((unit) => (
             <div key={unit.key} className="flex items-center justify-between p-4 bg-bg-tertiary/50 rounded-xl">
               <div className="flex items-center gap-4">
                 <div className="w-10 h-10 rounded-xl bg-accent-blue-bg flex items-center justify-center"><Scale className="w-5 h-5 text-accent-blue" /></div>
-                <div><p className="font-medium text-text-primary">{unit.label}</p><p className="text-sm text-text-muted">Current: {selectedUnits[unit.key]}</p></div>
+                <p className="font-medium text-text-primary">{unit.label}</p>
               </div>
               <select
-                value={selectedUnits[unit.key]}
-                onChange={(e) => setSelectedUnits({ ...selectedUnits, [unit.key]: e.target.value })}
+                aria-label={`${unit.label} unit`}
+                value={units[unit.key]}
+                onChange={(e) => save({ [unit.key]: e.target.value } as Partial<UnitsPrefs>)}
                 className="px-4 py-2 bg-bg-primary border border-border-primary rounded-lg text-text-primary focus:outline-none focus:ring-2 focus:ring-accent-blue"
               >
-                {unit.options?.map((opt: string) => <option key={opt} value={opt}>{opt}</option>)}
+                {unit.options.map((opt) => <option key={opt} value={opt}>{opt}</option>)}
               </select>
             </div>
           ))}
         </CardContent>
       </Card>
 
-      <Card variant="default" className="border-accent-orange-border/50 bg-accent-orange-bg/10">
-        <CardContent className="p-4"><div className="flex items-start gap-3"><div className="w-8 h-8 rounded-lg bg-accent-orange-bg flex items-center justify-center flex-shrink-0"><Info className="w-4 h-4 text-accent-orange" /></div><div><p className="font-medium text-text-primary">Unit changes apply globally</p><p className="text-sm text-text-muted mt-1">Changing units will convert all existing data. Your historical data remains intact but displays in the new units.</p></div></div></CardContent>
-      </Card>
+      <NotAppliedNote>
+        All data is stored in metric (kg, cm, km, kcal). Screens still display metric values; this preference is stored for upcoming unit conversion and does not change any recorded data.
+      </NotAppliedNote>
     </div>
   );
 }
 
-interface TrainingPref {
-  label: string;
-  value: string | boolean;
-  type?: string;
-  options?: string[];
-}
-
-function TrainingSection() {
-  const prefs: TrainingPref[] = [
-    { label: 'Default Rest Timer', value: '90 sec', options: ['30 sec', '60 sec', '90 sec', '120 sec', '180 sec', 'Custom'] },
-    { label: 'Auto-start Rest Timer', value: true, type: 'toggle' },
-    { label: 'Haptic Feedback on Timer', value: true, type: 'toggle' },
-    { label: 'Show RPE After Sets', value: true, type: 'toggle' },
-    { label: 'Auto-progress Weight', value: false, type: 'toggle' },
-    { label: 'Plate Calculator', value: true, type: 'toggle' },
-    { label: 'Warm-up Calculator', value: true, type: 'toggle' },
-    { label: 'Default Workout View', value: 'List', options: ['List', 'Cards', 'Compact'] },
-  ];
-
-  return (
-    <div className="space-y-6">
-      <Card variant="default">
-        <CardHeader><h2 className="text-xl font-bold text-text-primary">Training Preferences</h2><p className="text-sm text-text-muted">Customize your workout experience</p></CardHeader>
-        <CardContent className="space-y-4">
-          {prefs.map((pref, i: number) => (
-            <div key={i} className="flex items-center justify-between p-4 bg-bg-tertiary/50 rounded-xl">
-              <div><p className="font-medium text-text-primary">{pref.label}</p>{pref.type !== 'toggle' && <p className="text-sm text-text-muted">Current: {pref.value}</p>}</div>
-              {pref.type === 'toggle' ? (
-                <label className="relative inline-flex items-center cursor-pointer"><input type="checkbox" defaultChecked={pref.value as boolean} className="sr-only peer" /><div className="w-11 h-6 bg-bg-tertiary peer-focus:ring-4 peer-focus:ring-accent-blue peer-checked:bg-accent-green rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all" /></label>
-              ) : (
-                <select defaultValue={pref.value as string} className="px-3 py-2 bg-bg-primary border border-border-primary rounded-lg text-text-primary text-sm focus:outline-none focus:ring-2 focus:ring-accent-blue">{pref.options?.map((opt: string) => <option key={opt} value={opt}>{opt}</option>)}</select>
-              )}
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-
-      <Card variant="default">
-        <CardHeader><h2 className="text-xl font-bold text-text-primary">Exercise Progression Preferences</h2><p className="text-sm text-text-muted">Configure progressive overload algorithm</p></CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-text-secondary mb-2">Target Rep Range</label>
-              <select className="w-full px-3 py-2 bg-bg-primary border border-border-primary rounded-lg text-text-primary focus:outline-none focus:ring-2 focus:ring-accent-blue">
-                <option value="4-6">4-6 (Strength)</option>
-                <option value="6-8" selected>6-8 (Hypertrophy/Strength)</option>
-                <option value="8-12" selected>8-12 (Hypertrophy)</option>
-                <option value="10-15">10-15 (Endurance/Hypertrophy)</option>
-                <option value="12-20">12-20 (Endurance)</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-text-secondary mb-2">Target RIR</label>
-              <select className="w-full px-3 py-2 bg-bg-primary border border-border-primary rounded-lg text-text-primary focus:outline-none focus:ring-2 focus:ring-accent-blue">
-                <option value="0">0 (Failure)</option>
-                <option value="1">1 (Near Failure)</option>
-                <option value="2" selected>2 (Recommended)</option>
-                <option value="3">3</option>
-                <option value="4">4</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-text-secondary mb-2">Weight Increment</label>
-              <select className="w-full px-3 py-2 bg-bg-primary border border-border-primary rounded-lg text-text-primary focus:outline-none focus:ring-2 focus:ring-accent-blue">
-                <option value="1">1 kg / 2.5 lbs</option>
-                <option value="2.5" selected>2.5 kg / 5 lbs</option>
-                <option value="5">5 kg / 10 lbs</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-text-secondary mb-2">Min Sessions Before Progression</label>
-              <select className="w-full px-3 py-2 bg-bg-primary border border-border-primary rounded-lg text-text-primary focus:outline-none focus:ring-2 focus:ring-accent-blue">
-                <option value="2">2 sessions</option>
-                <option value="3" selected>3 sessions</option>
-                <option value="4">4 sessions</option>
-                <option value="5">5 sessions</option>
-              </select>
-            </div>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-text-secondary mb-2">Double Progression</label>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input type="checkbox" defaultChecked className="sr-only peer" />
-                <div className="w-11 h-6 bg-bg-tertiary peer-focus:ring-4 peer-focus:ring-accent-blue peer-checked:bg-accent-green rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all" />
-              </label>
-              <span className="ml-3 text-sm text-text-muted">Add reps first, then weight</span>
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-text-secondary mb-2">Auto-Deload on Plateau</label>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input type="checkbox" defaultChecked className="sr-only peer" />
-                <div className="w-11 h-6 bg-bg-tertiary peer-focus:ring-4 peer-focus:ring-accent-blue peer-checked:bg-accent-green rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all" />
-              </label>
-              <span className="ml-3 text-sm text-text-muted">Reduce weight after 3+ stalled sessions</span>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card variant="default">
-        <CardHeader><h2 className="text-xl font-bold text-text-primary">Nutrition Targets</h2><p className="text-sm text-text-muted">Daily macro and calorie goals</p></CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-text-secondary mb-2">Calories</label>
-              <Input type="number" defaultValue="2500" step="50" />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-text-secondary mb-2">Protein (g)</label>
-              <Input type="number" defaultValue="180" step="5" />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-text-secondary mb-2">Carbs (g)</label>
-              <Input type="number" defaultValue="250" step="10" />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-text-secondary mb-2">Fat (g)</label>
-              <Input type="number" defaultValue="85" step="5" />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-text-secondary mb-2">Fiber (g)</label>
-              <Input type="number" defaultValue="30" step="5" />
-            </div>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-text-secondary mb-2">Step Goal</label>
-              <Input type="number" defaultValue="8000" step="500" />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-text-secondary mb-2">Water Goal (L)</label>
-              <Input type="number" step="0.5" defaultValue="3" />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-text-secondary mb-2">Sleep Goal (h)</label>
-              <Input type="number" step="0.5" defaultValue="8" />
-            </div>
-          </div>
-          <div className="flex items-center gap-4 p-4 bg-bg-tertiary/50 rounded-xl">
-            <div className="w-10 h-10 rounded-xl bg-accent-green-bg flex items-center justify-center"><Target className="w-5 h-5 text-accent-green" /></div>
-            <div className="flex-1">
-              <p className="font-medium text-text-primary">Weight Goal</p>
-              <p className="text-sm text-text-muted">Set target weight and timeline</p>
-            </div>
-            <div className="flex items-center gap-2">
-              <Input type="number" placeholder="Target kg" style={{ width: '100px' }} defaultValue="80" step="0.5" />
-              <select className="px-3 py-2 bg-bg-primary border border-border-primary rounded-lg text-text-primary text-sm">
-                <option value="lose">Lose</option>
-                <option value="gain">Gain</option>
-                <option value="maintain" selected>Maintain</option>
-              </select>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card variant="default">
-        <CardHeader><h2 className="text-xl font-bold text-text-primary">Exercise Defaults</h2><p className="text-sm text-text-muted">Default settings for new exercises</p></CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div><label className="block text-sm font-medium text-text-secondary mb-2">Default Sets</label><Input type="number" defaultValue="3" /></div>
-            <div><label className="block text-sm font-medium text-text-secondary mb-2">Default Reps</label><Input defaultValue="8-12" /></div>
-            <div><label className="block text-sm font-medium text-text-secondary mb-2">Default Rest (sec)</label><Input type="number" defaultValue="90" /></div>
-            <div><label className="block text-sm font-medium text-text-secondary mb-2">Default RPE Target</label><Input type="number" step="0.5" defaultValue="8" /></div>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
-  );
-}
-
-interface NotificationsState {
-  workoutReminders: boolean;
-  mealReminders: boolean;
-  progressUpdates: boolean;
-  weeklyReport: boolean;
-  streakAlerts: boolean;
-  coachInsights: boolean;
-}
-
-function NotificationsSection({ notifications, setNotifications }: { notifications: NotificationsState; setNotifications: React.Dispatch<React.SetStateAction<NotificationsState>> }) {
-  const notificationItems = [
+function NotificationsSection({ notifications, save, status }: { notifications: NotificationPrefs; save: (n: Partial<NotificationPrefs>) => void; status: SaveStatus }) {
+  const items: Array<{ key: keyof NotificationPrefs; label: string; desc: string; icon: React.ComponentType<{ className?: string }>; color: string }> = [
     { key: 'workoutReminders', label: 'Workout Reminders', desc: 'Remind me when it is time to train', icon: Dumbbell, color: 'red' },
     { key: 'mealReminders', label: 'Meal Reminders', desc: 'Notifications for scheduled meals', icon: Apple, color: 'green' },
     { key: 'progressUpdates', label: 'Progress Updates', desc: 'Weekly progress summaries', icon: TrendingUp, color: 'blue' },
-    { key: 'weeklyReport', label: 'Weekly Report', desc: 'Comprehensive weekly analytics', icon: BarChart2, color: 'purple' },
+    { key: 'weeklyReport', label: 'Weekly Report', desc: 'Weekly analytics summary', icon: BarChart2, color: 'purple' },
     { key: 'streakAlerts', label: 'Streak Alerts', desc: 'Notify when streaks are at risk', icon: Flame, color: 'orange' },
-    { key: 'coachInsights', label: 'AI Coach Insights', desc: 'Daily personalized recommendations', icon: Bot, color: 'purple' },
+    { key: 'coachInsights', label: 'AI Coach Insights', desc: 'Personalized recommendations', icon: Bot, color: 'purple' },
   ];
 
   return (
     <div className="space-y-6">
       <Card variant="default">
-        <CardHeader><h2 className="text-xl font-bold text-text-primary">Notifications</h2><p className="text-sm text-text-muted">Choose what notifications you receive</p></CardHeader>
+        <CardHeader>
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-bold text-text-primary">Notifications</h2>
+              <p className="text-sm text-text-muted">Choose which notifications you want</p>
+            </div>
+            <StatusPill status={status} />
+          </div>
+        </CardHeader>
         <CardContent className="space-y-4">
-          {notificationItems.map((item) => (
+          {items.map((item) => (
             <div key={item.key} className="flex items-center justify-between p-4 bg-bg-tertiary/50 rounded-xl">
               <div className="flex items-center gap-4">
                 <div className={`w-10 h-10 rounded-xl flex items-center justify-center bg-[var(--color-accent-${item.color}-bg)]`}><item.icon className={`w-5 h-5 text-[var(--color-accent-${item.color})]`} /></div>
                 <div><p className="font-medium text-text-primary">{item.label}</p><p className="text-sm text-text-muted">{item.desc}</p></div>
               </div>
-              <label className="relative inline-flex items-center cursor-pointer"><input type="checkbox" defaultChecked={notifications[item.key as keyof NotificationsState]} onChange={(e) => setNotifications({ ...notifications, [item.key]: e.target.checked })} className="sr-only peer" /><div className="w-11 h-6 bg-bg-tertiary peer-focus:ring-4 peer-focus:ring-accent-blue peer-checked:bg-accent-green rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all" /></label>
+              <Toggle label={item.label} checked={notifications[item.key]} onChange={(v) => save({ [item.key]: v } as Partial<NotificationPrefs>)} />
             </div>
           ))}
         </CardContent>
       </Card>
 
-      <Card variant="default" className="border-accent-orange-border/50 bg-accent-orange-bg/10">
-        <CardContent className="p-4"><div className="flex items-start gap-3"><div className="w-8 h-8 rounded-lg bg-accent-orange-bg flex items-center justify-center flex-shrink-0"><Info className="w-4 h-4 text-accent-orange" /></div><div><p className="font-medium text-text-primary">Local notifications only</p><p className="text-sm text-text-muted mt-1">FORGE uses browser/local notifications. No push server, no cloud, no data leaves your device.</p></div></div></CardContent>
-      </Card>
+      <NotAppliedNote>FORGE does not send notifications yet. Your choices are stored and will be used once local notifications ship.</NotAppliedNote>
     </div>
   );
 }
 
-function AppearanceSection({ theme, setTheme, accentColor, setAccentColor, themes, accentColors }: { theme: string; setTheme: (theme: string) => void; accentColor: string; setAccentColor: (color: string) => void; themes: Array<{ key: string; label: string; description: string; icon: React.ComponentType<{ className?: string; size?: number }> }>; accentColors: Array<{ key: string; label: string; color: string }> }) {
+function AppearanceSection({
+  prefs,
+  setTheme,
+  setAccentColor,
+  reset,
+  status,
+}: {
+  prefs: AppPreferences;
+  setTheme: (t: AppPreferences['appearance']['theme']) => void;
+  setAccentColor: (c: AppPreferences['appearance']['accentColor']) => void;
+  reset: () => Promise<boolean>;
+  status: SaveStatus;
+}) {
+  const { theme, accentColor } = prefs.appearance;
+  const [confirmReset, setConfirmReset] = useState(false);
   return (
     <div className="space-y-6">
       <Card variant="default">
-        <CardHeader><h2 className="text-xl font-bold text-text-primary">Theme</h2><p className="text-sm text-text-muted">Choose your preferred color scheme</p></CardHeader>
+        <CardHeader>
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-bold text-text-primary">Theme</h2>
+              <p className="text-sm text-text-muted">Choose your preferred color scheme</p>
+            </div>
+            <StatusPill status={status} />
+          </div>
+        </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-3 gap-4">
             {themes.map((t) => (
-              <Button key={t.key} variant={theme === t.key ? 'primary' : 'ghost'} size="lg" className={cn('h-24 flex-col gap-3 p-6', theme === t.key && 'shadow-lg')} onClick={() => setTheme(t.key)} style={theme === t.key ? { boxShadow: '0 4px 20px var(--color-accent-purple)/30' } as React.CSSProperties : undefined}>
+              <Button key={t.key} variant={theme === t.key ? 'primary' : 'ghost'} size="lg" className={cn('h-24 flex-col gap-3 p-6', theme === t.key && 'shadow-lg')} onClick={() => setTheme(t.key)} aria-pressed={theme === t.key}>
                 <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${theme === t.key ? 'bg-[var(--color-accent-purple-bg)]' : 'bg-[var(--color-bg-tertiary)]'}`}><t.icon className={`w-6 h-6 ${theme === t.key ? 'text-[var(--color-accent-purple)]' : 'text-[var(--color-text-muted)]'}`} /></div>
                 <span className="font-medium">{t.label}</span>
                 <span className="text-xs text-text-muted">{t.description}</span>
@@ -617,8 +585,17 @@ function AppearanceSection({ theme, setTheme, accentColor, setAccentColor, theme
         <CardHeader><h2 className="text-xl font-bold text-text-primary">Accent Color</h2><p className="text-sm text-text-muted">Primary color for highlights and actions</p></CardHeader>
         <CardContent>
           <div className="flex gap-3 flex-wrap">
-            {accentColors.map((color: { key: string; color: string }) => (
-              <Button key={color.key} variant={accentColor === color.key ? 'primary' : 'ghost'} size="lg" className={cn('h-16 w-16 p-0 rounded-xl', accentColor === color.key && 'ring-2 ring-offset-2 ring-offset-bg-primary')} onClick={() => setAccentColor(color.key)} style={{ backgroundColor: accentColor === color.key ? color.color : 'var(--color-bg-tertiary)', borderColor: accentColor === color.key ? color.color : 'var(--color-border-primary)', boxShadow: accentColor === color.key ? `0 0 0 2px ${color.color}40, 0 4px 20px ${color.color}30` : undefined } as React.CSSProperties}>
+            {accentColors.map((color) => (
+              <Button
+                key={color.key}
+                aria-label={color.label}
+                aria-pressed={accentColor === color.key}
+                variant={accentColor === color.key ? 'primary' : 'ghost'}
+                size="lg"
+                className={cn('h-16 w-16 p-0 rounded-xl', accentColor === color.key && 'ring-2 ring-offset-2 ring-offset-bg-primary')}
+                onClick={() => setAccentColor(color.key)}
+                style={{ backgroundColor: accentColor === color.key ? color.color : 'var(--color-bg-tertiary)', borderColor: accentColor === color.key ? color.color : 'var(--color-border-primary)' } as React.CSSProperties}
+              >
                 <div className="w-8 h-8 rounded-lg" style={{ backgroundColor: color.color }} />
               </Button>
             ))}
@@ -626,144 +603,217 @@ function AppearanceSection({ theme, setTheme, accentColor, setAccentColor, theme
         </CardContent>
       </Card>
 
+      <NotAppliedNote>The app currently always uses its dark theme and default accent; your selection is stored for when theming ships.</NotAppliedNote>
+
       <Card variant="default">
-        <CardHeader><h2 className="text-xl font-bold text-text-primary">Density</h2><p className="text-sm text-text-muted">Adjust spacing and information density</p></CardHeader>
+        <CardHeader>
+          <h2 className="text-xl font-bold text-text-primary">Reset Preferences</h2>
+          <p className="text-sm text-text-muted">Resets units, notification and appearance preferences of this profile to defaults. Logged data and targets are not touched.</p>
+        </CardHeader>
         <CardContent>
-          <div className="flex gap-4">
-            {['Comfortable', 'Compact', 'Spacious'].map((density) => (
-              <Button key={density} variant="ghost" className="flex-1 py-4">{density}</Button>
-            ))}
-          </div>
+          {confirmReset ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-sm text-text-primary">Reset preferences for this profile?</span>
+              <Button variant="secondary" onClick={() => setConfirmReset(false)}>Cancel</Button>
+              <Button
+                variant="danger"
+                onClick={async () => {
+                  await reset();
+                  setConfirmReset(false);
+                }}
+              >
+                Reset
+              </Button>
+            </div>
+          ) : (
+            <Button variant="ghost" className="text-accent-red" onClick={() => setConfirmReset(true)}>Reset preferences…</Button>
+          )}
         </CardContent>
       </Card>
     </div>
   );
 }
 
-function DataSection() {
+type BackupFile = Record<string, unknown> & { version: string; exportedAt: string; profileId: string };
+
+interface RestoreResponse {
+  success: boolean;
+  dryRun: boolean;
+  restored?: string[];
+  errors?: string[];
+  error?: string;
+  stats?: Record<string, { created: number; skipped: number; failed: number; updated?: number }>;
+}
+
+const RESTORE_GROUPS = [
+  { key: 'includeWorkouts', label: 'Workouts & routines' },
+  { key: 'includeNutrition', label: 'Nutrition, recipes, favorites' },
+  { key: 'includeMeasurements', label: 'Measurements' },
+  { key: 'includeLifestyle', label: 'Cardio, steps, water, sleep, habits, check-ins' },
+  { key: 'includeSettings', label: 'Preferences & targets' },
+  { key: 'includePhotos', label: 'Progress photo records (metadata only — image files are not in the backup)' },
+] as const;
+
+type RestoreFlags = Record<(typeof RESTORE_GROUPS)[number]['key'], boolean>;
+
+function DataSection({ profileName }: { profileName: string }) {
   const [exporting, setExporting] = useState<string | null>(null);
-  const [importing, setImporting] = useState<string | null>(null);
-  const [importConfirm, setImportConfirm] = useState<string | null>(null);
-  const [fileInput, setFileInput] = useState<HTMLInputElement | null>(null);
+  const [exportMsg, setExportMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [exportPhotos, setExportPhotos] = useState(false);
+
+  const [file, setFile] = useState<{ name: string; data: BackupFile } | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [flags, setFlags] = useState<RestoreFlags>({
+    includeWorkouts: true,
+    includeNutrition: true,
+    includeMeasurements: true,
+    includeLifestyle: true,
+    includeSettings: true,
+    includePhotos: false,
+  });
+  const [preview, setPreview] = useState<RestoreResponse | null>(null);
+  const [result, setResult] = useState<RestoreResponse | null>(null);
+  const [busy, setBusy] = useState<'preview' | 'restore' | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleExport = async (type: string) => {
     setExporting(type);
+    setExportMsg(null);
     try {
-      const response = await fetch(`/api/export?type=${type}`);
-      if (response.ok) {
-        const blob = await response.blob();
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        const disposition = response.headers.get('Content-Disposition');
-        const filename = disposition?.match(/filename="(.+)"/)?.[1] || `forge-${type}-${new Date().toISOString().split('T')[0]}.${type === 'full' ? 'json' : 'csv'}`;
-        a.download = filename;
-        document.body.appendChild(a);
-        a.click();
-        window.URL.revokeObjectURL(url);
-        document.body.removeChild(a);
-      } else {
-        alert(`Failed to export ${type}`);
+      const params = new URLSearchParams({ type });
+      if (type === 'full' && exportPhotos) params.set('includePhotos', 'true');
+      const response = await fetch(`/api/export?${params}`);
+      if (!response.ok) {
+        let msg = `Request failed (${response.status})`;
+        try {
+          const body = await response.json();
+          if (body?.error) msg = body.error;
+        } catch {
+          /* non-JSON */
+        }
+        throw new Error(msg);
       }
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const disposition = response.headers.get('Content-Disposition');
+      a.download = disposition?.match(/filename="(.+)"/)?.[1] || `forge-${type}-${toDateKey()}.${type === 'full' ? 'json' : 'csv'}`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+      setExportMsg({ ok: true, text: `Downloaded ${a.download}` });
     } catch (error) {
-      console.error('Export error:', error);
-      alert(`Failed to export ${type}`);
+      setExportMsg({ ok: false, text: `Export failed: ${error instanceof Error ? error.message : 'unknown error'}` });
     } finally {
       setExporting(null);
     }
   };
 
-  const handleFileSelect = (type: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      try {
-        const content = event.target?.result as string;
-        const data = JSON.parse(content);
-
-        // Validate it's a FORGE backup
-        if (!data.version || !data.userId) {
-          alert('Invalid backup file format');
-          return;
-        }
-
-        setImportConfirm(type);
-        // Store data temporarily
-        (window as any).__forge_import_data = data;
-      } catch (error) {
-        alert('Failed to parse backup file');
-      }
-    };
-    reader.readAsText(file);
+  const resetRestore = () => {
+    setFile(null);
+    setPreview(null);
+    setResult(null);
+    setFileError(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
-  const handleImportConfirm = async (type: string) => {
-    const data = (window as any).__forge_import_data;
-    if (!data) return;
-
-    setImporting(type);
-    try {
-      const response = await fetch('/api/backup', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          data,
-          options: {
-            clearExisting: false,
-            includePhotos: true,
-            includeWorkouts: type === 'full' || type === 'workouts',
-            includeNutrition: type === 'full' || type === 'nutrition',
-            includeMeasurements: type === 'full' || type === 'measurements',
-            includeLifestyle: type === 'full' || type === 'lifestyle',
-            includeSettings: type === 'full' || type === 'settings',
-          },
-        }),
-      });
-
-      const result = await response.json();
-      if (result.success) {
-        alert(`Successfully restored ${result.restored.join(', ')}`);
-        window.location.reload();
-      } else {
-        alert(`Restore failed: ${result.errors.join(', ')}`);
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    setPreview(null);
+    setResult(null);
+    setFileError(null);
+    setFile(null);
+    if (!f) return;
+    const reader = new FileReader();
+    reader.onerror = () => setFileError('Could not read the file');
+    reader.onload = (event) => {
+      try {
+        const data = JSON.parse(String(event.target?.result ?? ''));
+        // Matches the format produced by "Complete Export (JSON)".
+        if (!data || typeof data !== 'object' || typeof data.version !== 'string' || typeof data.exportedAt !== 'string' || typeof data.profileId !== 'string') {
+          setFileError('Not a FORGE backup file (expected version, exportedAt and profileId).');
+          return;
+        }
+        setFile({ name: f.name, data });
+      } catch {
+        setFileError('File is not valid JSON.');
       }
-    } catch (error) {
-      console.error('Import error:', error);
-      alert('Failed to import backup');
+    };
+    reader.readAsText(f);
+  };
+
+  const postRestore = async (dryRun: boolean): Promise<RestoreResponse> => {
+    const response = await fetch('/api/backup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ data: file!.data, options: { ...flags, dryRun } }),
+    });
+    let body: RestoreResponse;
+    try {
+      body = await response.json();
+    } catch {
+      body = { success: false, dryRun, error: `Request failed (${response.status})` };
+    }
+    if (!response.ok && body.success !== false) body = { ...body, success: false };
+    if (!response.ok && !body.error) body.error = body.errors?.join(', ') || `Request failed (${response.status})`;
+    return body;
+  };
+
+  const runPreview = async () => {
+    if (!file) return;
+    setBusy('preview');
+    setResult(null);
+    try {
+      setPreview(await postRestore(true));
+    } catch (err) {
+      setPreview({ success: false, dryRun: true, error: err instanceof Error ? err.message : 'Network error' });
     } finally {
-      setImporting(null);
-      setImportConfirm(null);
-      delete (window as any).__forge_import_data;
+      setBusy(null);
     }
   };
 
-  const handleImportCancel = () => {
-    setImportConfirm(null);
-    delete (window as any).__forge_import_data;
+  const runRestore = async () => {
+    if (!file) return;
+    setBusy('restore');
+    try {
+      setResult(await postRestore(false));
+      setPreview(null);
+    } catch (err) {
+      setResult({ success: false, dryRun: false, error: err instanceof Error ? err.message : 'Network error' });
+    } finally {
+      setBusy(null);
+    }
   };
 
-  const exportItems: Array<{ type: string; label: string; desc: string; icon: React.ComponentType<{ className?: string; size?: number }>; color: 'default' | 'green' | 'blue' | 'orange' | 'red' | 'gray' | 'purple'; format: string }> = [
-    { type: 'full', label: 'Complete Export (JSON)', desc: 'All data: workouts, nutrition, measurements, photos, settings', icon: FileJson, color: 'blue', format: 'JSON' },
-    { type: 'workouts', label: 'Workouts Only (CSV)', desc: 'Training sessions with sets, reps, weights', icon: Dumbbell, color: 'red', format: 'CSV' },
-    { type: 'nutrition', label: 'Nutrition Only (CSV)', desc: 'Meals, macros, calories, timestamps', icon: Apple, color: 'green', format: 'CSV' },
-    { type: 'weight', label: 'Weight History (CSV)', desc: 'Body weight over time with body fat', icon: Scale, color: 'orange', format: 'CSV' },
-    { type: 'measurements', label: 'All Measurements (CSV)', desc: 'Body weight, body fat, tape measurements', icon: Target, color: 'purple', format: 'CSV' },
+  const totals = (r: RestoreResponse | null) => {
+    const stats = Object.values(r?.stats ?? {});
+    return {
+      created: stats.reduce((a, s) => a + s.created, 0),
+      skipped: stats.reduce((a, s) => a + s.skipped, 0),
+      failed: stats.reduce((a, s) => a + s.failed, 0),
+    };
+  };
+
+  const exportItems: Array<{ type: string; label: string; desc: string; icon: React.ComponentType<{ className?: string }>; color: 'green' | 'blue' | 'orange' | 'red' | 'purple'; format: string }> = [
+    { type: 'full', label: 'Complete Backup (JSON)', desc: 'Everything in this profile — can be restored below', icon: FileJson, color: 'blue', format: 'JSON' },
+    { type: 'workouts', label: 'Workouts (CSV)', desc: 'Completed sessions with sets, reps, weights', icon: Dumbbell, color: 'red', format: 'CSV' },
+    { type: 'nutrition', label: 'Nutrition (CSV)', desc: 'Meals and foods with macros', icon: Apple, color: 'green', format: 'CSV' },
+    { type: 'weight', label: 'Weight History (CSV)', desc: 'Body weight with body fat', icon: Scale, color: 'orange', format: 'CSV' },
+    { type: 'measurements', label: 'All Measurements (CSV)', desc: 'Weight, body fat, tape measurements', icon: Target, color: 'purple', format: 'CSV' },
   ];
 
-  const importItems: Array<{ type: string; label: string; desc: string; icon: React.ComponentType<{ className?: string; size?: number }>; color: 'default' | 'green' | 'blue' | 'orange' | 'red' | 'gray' | 'purple' }> = [
-    { type: 'full', label: 'Full Backup Restore (JSON)', desc: 'Complete data restoration from FORGE backup', icon: FileJson, color: 'green' },
-    { type: 'workouts', label: 'Workouts Restore (JSON)', desc: 'Restore only workout data', icon: Dumbbell, color: 'red' },
-    { type: 'nutrition', label: 'Nutrition Restore (JSON)', desc: 'Restore only nutrition data', icon: Apple, color: 'green' },
-    { type: 'measurements', label: 'Measurements Restore (JSON)', desc: 'Restore only measurements', icon: Target, color: 'purple' },
-    { type: 'settings', label: 'Settings Restore (JSON)', desc: 'Restore only preferences', icon: SettingsIcon, color: 'blue' },
-  ];
+  const previewTotals = totals(preview);
+  const resultTotals = totals(result);
 
   return (
     <div className="space-y-6">
       <Card variant="default">
-        <CardHeader><h2 className="text-xl font-bold text-text-primary">Export Data</h2><p className="text-sm text-text-muted">Download your data for backup or migration</p></CardHeader>
+        <CardHeader>
+          <h2 className="text-xl font-bold text-text-primary">Export Data</h2>
+          <p className="text-sm text-text-muted">Exports contain the active profile ({profileName || 'Unnamed'}) only</p>
+        </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {exportItems.map((item) => (
@@ -784,153 +834,130 @@ function DataSection() {
                       <p className="text-xs text-text-muted">{item.desc}</p>
                     </div>
                   </div>
-                  <Badge variant={item.color as 'default' | 'green' | 'blue' | 'orange' | 'red' | 'gray' | 'purple'} size="sm">{item.format}</Badge>
+                  <Badge variant={item.color} size="sm">{item.format}</Badge>
                 </div>
                 {exporting === item.type && <Loader2 className="w-5 h-5 text-accent-blue animate-spin" />}
               </Button>
             ))}
           </div>
+          <label className="flex items-center gap-2 text-sm text-text-secondary">
+            <input type="checkbox" checked={exportPhotos} onChange={(e) => setExportPhotos(e.target.checked)} />
+            Include progress photo records in the JSON backup (metadata only)
+          </label>
+          {exportMsg && <p className={cn('text-sm', exportMsg.ok ? 'text-accent-green' : 'text-accent-red')}>{exportMsg.text}</p>}
         </CardContent>
       </Card>
 
       <Card variant="default">
-        <CardHeader><h2 className="text-xl font-bold text-text-primary">Import / Restore</h2><p className="text-sm text-text-muted">Restore data from FORGE backup files</p></CardHeader>
+        <CardHeader>
+          <h2 className="text-xl font-bold text-text-primary">Restore from Backup</h2>
+          <p className="text-sm text-text-muted">
+            Merges a FORGE JSON backup into the active profile ({profileName || 'Unnamed'}). Records already present are skipped; nothing is deleted or overwritten.
+          </p>
+        </CardHeader>
         <CardContent className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {importItems.map((item) => (
-              <div key={item.type} className="relative">
-                <input
-                  type="file"
-                  accept=".json"
-                  ref={(el) => { if (el) setFileInput(el); }}
-                  onChange={handleFileSelect(item.type)}
-                  className="hidden"
-                  id={`import-${item.type}`}
-                  disabled={importing !== null}
-                />
-                <Button
-                  variant="ghost"
-                  className="h-28 flex-col items-start gap-2 p-4 text-left w-full"
-                  onClick={() => document.getElementById(`import-${item.type}`)?.click()}
-                  disabled={importing !== null || importConfirm !== null}
-                >
-                  <div className="flex items-center justify-between w-full">
-                    <div className="flex items-center gap-3">
-                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center bg-[var(--color-accent-${item.color}-bg)]`}>
-                        <item.icon className={`w-5 h-5 text-[var(--color-accent-${item.color})]`} />
-                      </div>
-                      <div>
-                        <p className="font-medium text-text-primary">{item.label}</p>
-                        <p className="text-xs text-text-muted">{item.desc}</p>
-                      </div>
-                    </div>
-                    <Badge variant={item.color} size="sm">JSON</Badge>
-                  </div>
-                  {importing === item.type && <Loader2 className="w-5 h-5 text-accent-blue animate-spin" />}
-                </Button>
-              </div>
-            ))}
+          <input ref={fileInputRef} type="file" accept=".json,application/json" onChange={handleFileSelect} className="hidden" id="forge-restore-file" />
+          <div className="flex flex-wrap items-center gap-3">
+            <Button variant="secondary" onClick={() => fileInputRef.current?.click()} disabled={busy !== null}>
+              <FileJson className="w-4 h-4 mr-2" /> Choose backup file
+            </Button>
+            {file && <span className="text-sm text-text-secondary">{file.name} · exported {String(file.data.exportedAt).slice(0, 10)}</span>}
           </div>
-        </CardContent>
-      </Card>
+          {fileError && <p className="text-sm text-accent-red">{fileError}</p>}
 
-      {importConfirm && (
-        <Card variant="default" className="border-accent-orange-border/50 bg-accent-orange-bg/10">
-          <CardHeader>
-            <h2 className="text-xl font-bold text-text-primary">Confirm Restore</h2>
-            <p className="text-sm text-text-muted">This will merge backup data with your existing data. Existing records with matching IDs will be updated.</p>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex items-center gap-4 p-4 bg-bg-tertiary/50 rounded-xl">
-              <div className="w-12 h-12 rounded-xl bg-accent-orange-bg flex items-center justify-center flex-shrink-0">
-                <AlertCircle className="w-6 h-6 text-accent-orange" />
+          {file && (
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                {RESTORE_GROUPS.map((g) => (
+                  <label key={g.key} className="flex items-center gap-2 text-sm text-text-secondary">
+                    <input
+                      type="checkbox"
+                      checked={flags[g.key]}
+                      onChange={(e) => {
+                        setFlags((prev) => ({ ...prev, [g.key]: e.target.checked }));
+                        setPreview(null);
+                      }}
+                    />
+                    {g.label}
+                  </label>
+                ))}
               </div>
-              <div className="flex-1">
-                <p className="font-medium text-text-primary">Ready to restore: {importConfirm}</p>
-                <p className="text-sm text-text-muted mt-1">Click Confirm to proceed, or Cancel to abort.</p>
-              </div>
-              <div className="flex gap-2">
-                <Button variant="secondary" onClick={handleImportCancel}>Cancel</Button>
-                <Button variant="primary" onClick={() => handleImportConfirm(importConfirm)} disabled={importing !== null}>
-                  {importing ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Confirm Restore'}
+              <div className="flex flex-wrap gap-2">
+                <Button variant="secondary" onClick={runPreview} disabled={busy !== null}>
+                  {busy === 'preview' ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Check backup (no changes)'}
                 </Button>
+                <Button variant="ghost" onClick={resetRestore} disabled={busy !== null}>Clear</Button>
               </div>
-            </div>
-          </CardContent>
-        </Card>
-      )}
+            </>
+          )}
 
-      <Card variant="default" className="border-accent-red-border/50 bg-accent-red-bg/10">
-        <CardHeader><h2 className="text-xl font-bold text-text-primary">Danger Zone</h2></CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex items-center justify-between p-4 bg-bg-tertiary/50 rounded-xl"><div><p className="font-medium text-text-primary">Clear All Workout Data</p><p className="text-sm text-text-muted">Permanently delete all workout history</p></div><Button variant="ghost" className="text-accent-red">Delete</Button></div>
-          <div className="flex items-center justify-between p-4 bg-bg-tertiary/50 rounded-xl"><div><p className="font-medium text-text-primary">Clear All Nutrition Data</p><p className="text-sm text-text-muted">Permanently delete all meal history</p></div><Button variant="ghost" className="text-accent-red">Delete</Button></div>
-          <div className="flex items-center justify-between p-4 bg-bg-tertiary/50 rounded-xl"><div><p className="font-medium text-text-primary">Reset All Settings</p><p className="text-sm text-text-muted">Restore all preferences to defaults</p></div><Button variant="ghost" className="text-accent-red">Reset</Button></div>
-          <div className="flex items-center justify-between p-4 bg-bg-tertiary/50 rounded-xl"><div><p className="font-medium text-accent-red">Delete All Data</p><p className="text-sm text-text-muted">Irreversible: removes everything</p></div><Button variant="danger">Delete Everything</Button></div>
+          {preview && (
+            <div className={cn('p-4 rounded-xl text-sm space-y-2', preview.success ? 'bg-bg-tertiary/50' : 'bg-accent-red-bg/20 text-accent-red')}>
+              {preview.success ? (
+                <>
+                  <p className="text-text-primary font-medium">
+                    Would add {previewTotals.created} record(s), skip {previewTotals.skipped} already present
+                    {previewTotals.failed ? `, ignore ${previewTotals.failed} invalid` : ''}.
+                  </p>
+                  {preview.errors && preview.errors.length > 0 && (
+                    <ul className="list-disc pl-5 text-text-muted">{preview.errors.map((e) => <li key={e}>{e}</li>)}</ul>
+                  )}
+                  <div className="flex items-center gap-3 pt-2">
+                    <AlertCircle className="w-4 h-4 text-accent-orange" />
+                    <span className="text-text-muted">Restore writes to “{profileName || 'Unnamed'}”.</span>
+                    <Button variant="primary" onClick={runRestore} disabled={busy !== null}>
+                      {busy === 'restore' ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Confirm restore'}
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <p>Backup check failed: {preview.error ?? preview.errors?.join(', ') ?? 'Unknown error'}</p>
+              )}
+            </div>
+          )}
+
+          {result && (
+            <div className={cn('p-4 rounded-xl text-sm space-y-1', result.success ? 'bg-accent-green-bg/20 text-text-primary' : 'bg-accent-red-bg/20 text-accent-red')}>
+              {result.success ? (
+                <>
+                  <p className="font-medium">Restore complete: {resultTotals.created} added, {resultTotals.skipped} already present{resultTotals.failed ? `, ${resultTotals.failed} invalid ignored` : ''}.</p>
+                  {result.errors && result.errors.length > 0 && <ul className="list-disc pl-5 text-text-muted">{result.errors.map((e) => <li key={e}>{e}</li>)}</ul>}
+                </>
+              ) : (
+                <p>Restore failed — nothing was written: {result.error ?? result.errors?.join(', ') ?? 'Unknown error'}</p>
+              )}
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>
   );
 }
 
-function AdvancedSection() {
-  const experimentalFeatures: Array<{ label: string; desc: string; enabled: boolean }> = [
-    { label: '3D Body Visualization', desc: 'React Three Fiber body model (Phase 3)', enabled: false },
-    { label: 'AI Form Analysis', desc: 'Pose estimation from video (Phase 3)', enabled: false },
-    { label: 'Adaptive Periodization', desc: 'Auto-adjust program based on readiness (Phase 3)', enabled: false },
-    { label: 'Offline-First PWA', desc: 'Service worker + IndexedDB sync', enabled: false },
-    { label: 'Advanced Charts', desc: 'Additional Recharts visualizations', enabled: false },
-    { label: 'Keyboard Shortcuts', desc: 'Global hotkeys for quick logging', enabled: true },
-  ];
-
+function AboutSection() {
   return (
     <div className="space-y-6">
       <Card variant="default">
-        <CardHeader><h2 className="text-xl font-bold text-text-primary">Experimental Features</h2><p className="text-sm text-text-muted">Enable features under development</p></CardHeader>
-        <CardContent className="space-y-4">
-          {experimentalFeatures.map((feature) => (
-            <div key={feature.label} className="flex items-center justify-between p-4 bg-bg-tertiary/50 rounded-xl">
-              <div><p className="font-medium text-text-primary">{feature.label}</p><p className="text-sm text-text-muted">{feature.desc}</p></div>
-              <label className="relative inline-flex items-center cursor-pointer"><input type="checkbox" defaultChecked={feature.enabled} className="sr-only peer" /><div className="w-11 h-6 bg-bg-tertiary peer-focus:ring-4 peer-focus:ring-accent-blue peer-checked:bg-accent-green rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all" /></label>
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-
-      <Card variant="default">
-        <CardHeader><h2 className="text-xl font-bold text-text-primary">Developer</h2><p className="text-sm text-text-muted">Debug and development options</p></CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex items-center justify-between p-4 bg-bg-tertiary/50 rounded-xl"><div><p className="font-medium text-text-primary">Debug Mode</p><p className="text-sm text-text-muted">Show debug overlays and console logging</p></div><label className="relative inline-flex items-center cursor-pointer"><input type="checkbox" className="sr-only peer" /><div className="w-11 h-6 bg-bg-tertiary peer-focus:ring-4 peer-focus:ring-accent-blue peer-checked:bg-accent-green rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all" /></label></div>
-          <div className="flex items-center justify-between p-4 bg-bg-tertiary/50 rounded-xl"><div><p className="font-medium text-text-primary">Mock Data</p><p className="text-sm text-text-muted">Use seeded demo data instead of database</p></div><label className="relative inline-flex items-center cursor-pointer"><input type="checkbox" defaultChecked className="sr-only peer" /><div className="w-11 h-6 bg-bg-tertiary peer-focus:ring-4 peer-focus:ring-accent-blue peer-checked:bg-accent-green rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all" /></label></div>
-          <div className="flex items-center justify-between p-4 bg-bg-tertiary/50 rounded-xl"><div><p className="font-medium text-text-primary">Performance Monitor</p><p className="text-sm text-text-muted">Show render times and memory usage</p></div><label className="relative inline-flex items-center cursor-pointer"><input type="checkbox" className="sr-only peer" /><div className="w-11 h-6 bg-bg-tertiary peer-focus:ring-4 peer-focus:ring-accent-blue peer-checked:bg-accent-green rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all" /></label></div>
-        </CardContent>
-      </Card>
-
-      <Card variant="default">
         <CardHeader><h2 className="text-xl font-bold text-text-primary">About</h2></CardHeader>
         <CardContent className="space-y-4">
-          <div className="flex items-center justify-between p-4 bg-bg-tertiary/50 rounded-xl">
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-xl bg-accent-purple-bg flex items-center justify-center"><Dumbbell className="w-6 h-6 text-accent-purple" /></div>
-              <div><p className="font-bold text-text-primary">FORGE</p><p className="text-sm text-text-muted">Version 1.0.0-beta</p></div>
+          <div className="flex items-center gap-4 p-4 bg-bg-tertiary/50 rounded-xl">
+            <div className="w-12 h-12 rounded-xl bg-accent-purple-bg flex items-center justify-center"><Dumbbell className="w-6 h-6 text-accent-purple" /></div>
+            <div>
+              <p className="font-bold text-text-primary">FORGE</p>
+              <p className="text-sm text-text-muted">Local-first fitness tracker · your data stays in a local SQLite database</p>
             </div>
-            <Badge variant="purple" size="sm">Phase 2</Badge>
           </div>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-center">
-            <div className="p-4 bg-bg-tertiary/50 rounded-xl"><p className="text-2xl font-bold text-text-primary">SQLite</p><p className="text-xs text-text-muted">Database</p></div>
-            <div className="p-4 bg-bg-tertiary/50 rounded-xl"><p className="text-2xl font-bold text-text-primary">Prisma</p><p className="text-xs text-text-muted">ORM</p></div>
-            <div className="p-4 bg-bg-tertiary/50 rounded-xl"><p className="text-2xl font-bold text-text-primary">Next.js 15</p><p className="text-xs text-text-muted">Framework</p></div>
-            <div className="p-4 bg-bg-tertiary/50 rounded-xl"><p className="text-2xl font-bold text-text-primary">React 19</p><p className="text-xs text-text-muted">UI Library</p></div>
+            <div className="p-4 bg-bg-tertiary/50 rounded-xl"><p className="text-xl font-bold text-text-primary">SQLite</p><p className="text-xs text-text-muted">Database</p></div>
+            <div className="p-4 bg-bg-tertiary/50 rounded-xl"><p className="text-xl font-bold text-text-primary">Prisma 5</p><p className="text-xs text-text-muted">ORM</p></div>
+            <div className="p-4 bg-bg-tertiary/50 rounded-xl"><p className="text-xl font-bold text-text-primary">Next.js 16</p><p className="text-xs text-text-muted">Framework</p></div>
+            <div className="p-4 bg-bg-tertiary/50 rounded-xl"><p className="text-xl font-bold text-text-primary">React 19</p><p className="text-xs text-text-muted">UI Library</p></div>
           </div>
-          <div className="pt-4 border-t border-border-primary flex flex-wrap gap-4">
-            <Button variant="ghost" size="sm"><HelpCircle className="w-4 h-4 mr-1" />Documentation</Button>
-            <Button variant="ghost" size="sm"><Info className="w-4 h-4 mr-1" />License (MIT)</Button>
-            <Button variant="ghost" size="sm"><Globe className="w-4 h-4 mr-1" />GitHub</Button>
-            <Button variant="ghost" size="sm"><Key className="w-4 h-4 mr-1" />Privacy Policy</Button>
-          </div>
+          <Link href="/settings/profiles" className="inline-flex items-center gap-2 text-sm text-text-secondary hover:text-text-primary">
+            <Users className="w-4 h-4" /> Manage profiles
+          </Link>
         </CardContent>
       </Card>
     </div>
   );
 }
-

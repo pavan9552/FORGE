@@ -6,7 +6,10 @@ import {
   calculateOneRM,
   calculateTrainingPercentages,
   calculateRPEWeight,
-  type OneRMResult
+  ONE_RM_MAX_REPS,
+  ONE_RM_RELIABLE_REPS,
+  ONE_RM_BRZYCKI_LANDER_MAX_REPS,
+  type OneRMFormula,
 } from '@/lib/utils/calculators';
 import { Dumbbell, Target, TrendingUp, BarChart2, Zap, RotateCcw } from 'lucide-react';
 
@@ -18,14 +21,20 @@ interface OneRMEstimatorProps {
 
 export function OneRMEstimator({ defaultWeight = 100, defaultReps = 5, defaultUnit = 'kg' }: OneRMEstimatorProps) {
   const [weight, setWeight] = useState(defaultWeight);
-  const [reps, setReps] = useState(defaultReps);
+  const [weightText, setWeightText] = useState(String(defaultWeight));
+  const [reps, setReps] = useState(Math.min(ONE_RM_MAX_REPS, Math.max(1, defaultReps)));
+  const [repsText, setRepsText] = useState(String(Math.min(ONE_RM_MAX_REPS, Math.max(1, defaultReps))));
   const [unit, setUnit] = useState<'kg' | 'lbs'>(defaultUnit);
-  const [selectedFormula, setSelectedFormula] = useState<keyof OneRMResult>('average');
+  const [selectedFormula, setSelectedFormula] = useState<OneRMFormula | 'average'>('average');
 
   const oneRMResult = useMemo(() => calculateOneRM(weight, reps), [weight, reps]);
-  const trainingPercentages = useMemo(() => calculateTrainingPercentages(oneRMResult[selectedFormula]), [oneRMResult, selectedFormula]);
+  // Fall back to the average when the selected formula isn't valid for this rep count.
+  const activeFormula: OneRMFormula | 'average' = oneRMResult[selectedFormula] === null ? 'average' : selectedFormula;
+  const selectedValue = oneRMResult[activeFormula] ?? oneRMResult.average;
+  const trainingPercentages = useMemo(() => calculateTrainingPercentages(selectedValue), [selectedValue]);
+  const validCount = 7 - oneRMResult.excluded.length;
 
-  const formulas: { key: keyof OneRMResult; label: string; description: string }[] = [
+  const formulas: { key: OneRMFormula | 'average'; label: string; description: string }[] = [
     { key: 'epley', label: 'Epley', description: 'Most common, good for 1-10 reps' },
     { key: 'brzycki', label: 'Brzycki', description: 'Conservative, popular in research' },
     { key: 'lander', label: 'Lander', description: 'Accounts for fatigue accumulation' },
@@ -33,13 +42,15 @@ export function OneRMEstimator({ defaultWeight = 100, defaultReps = 5, defaultUn
     { key: 'mayhew', label: 'Mayhew', description: 'Exponential decay model' },
     { key: 'oconnor', label: 'O\'Connor', description: 'Linear, used in powerlifting' },
     { key: 'wathan', label: 'Wathan', description: 'Exponential, accurate for high reps' },
-    { key: 'average', label: 'Average', description: 'Mean of all 7 formulas (recommended)' },
+    { key: 'average', label: 'Average', description: 'Mean of the formulas valid for this rep count (recommended)' },
   ];
 
   const handleUnitChange = (newUnit: 'kg' | 'lbs') => {
+    if (newUnit === unit) return;
     setUnit(newUnit);
-    const converted = newUnit === 'kg' ? weight / 2.20462 : weight * 2.20462;
-    setWeight(Math.round(converted * 2) / 2);
+    const converted = Math.round((newUnit === 'kg' ? weight / 2.20462 : weight * 2.20462) * 2) / 2;
+    setWeight(converted);
+    setWeightText(String(converted));
   };
 
   const formatWeight = (w: number) => `${w.toFixed(1)}${unit}`;
@@ -60,8 +71,13 @@ export function OneRMEstimator({ defaultWeight = 100, defaultReps = 5, defaultUn
           <div className="flex items-center gap-2">
             <input
               type="number"
-              value={weight}
-              onChange={e => setWeight(Math.max(0, parseFloat(e.target.value) || 0))}
+              value={weightText}
+              onChange={e => {
+                setWeightText(e.target.value);
+                const n = parseFloat(e.target.value);
+                if (Number.isFinite(n) && n > 0) setWeight(n);
+              }}
+              onBlur={() => setWeightText(String(weight))}
               min={0}
               step={unit === 'kg' ? 0.5 : 1}
               className="flex-1 px-4 py-3 bg-slate-800 border border-slate-700 rounded-lg text-white text-xl font-mono text-center focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
@@ -75,10 +91,15 @@ export function OneRMEstimator({ defaultWeight = 100, defaultReps = 5, defaultUn
           </label>
           <input
             type="number"
-            value={reps}
-            onChange={e => setReps(Math.max(1, Math.min(50, parseInt(e.target.value) || 1)))}
+            value={repsText}
+            onChange={e => {
+              setRepsText(e.target.value);
+              const n = parseInt(e.target.value, 10);
+              if (Number.isFinite(n) && n >= 1 && n <= ONE_RM_MAX_REPS) setReps(n);
+            }}
+            onBlur={() => setRepsText(String(reps))}
             min={1}
-            max={50}
+            max={ONE_RM_MAX_REPS}
             className="w-full px-4 py-3 bg-slate-800 border border-slate-700 rounded-lg text-white text-xl font-mono text-center focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
           />
         </div>
@@ -115,34 +136,43 @@ export function OneRMEstimator({ defaultWeight = 100, defaultReps = 5, defaultUn
       )}>
         <div className="flex items-center justify-center gap-2 mb-2">
           <Target className="w-5 h-5" />
-          <span className="font-medium text-slate-300">Estimated 1RM ({formulas.find(f => f.key === selectedFormula)?.label})</span>
+          <span className="font-medium text-slate-300">Estimated 1RM ({formulas.find(f => f.key === activeFormula)?.label})</span>
         </div>
-        <div className="text-4xl font-bold text-white">{formatWeight(oneRMResult[selectedFormula])}</div>
+        <div className="text-4xl font-bold text-white">{formatWeight(selectedValue)}</div>
         <p className="text-sm text-slate-400 mt-1">
           Based on {weight}{unit} × {reps} reps
         </p>
+        {!oneRMResult.reliable && (
+          <p className="text-xs text-amber-400 mt-2">
+            Estimates above {ONE_RM_RELIABLE_REPS} reps are much less accurate. Brzycki and Lander are excluded above {ONE_RM_BRZYCKI_LANDER_MAX_REPS} reps; max {ONE_RM_MAX_REPS} reps accepted.
+          </p>
+        )}
       </div>
 
       {/* Formula Selector */}
       <div className="mb-6">
         <label className="block text-sm font-medium text-slate-300 mb-3">Formula</label>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          {formulas.map(formula => (
-            <button
-              key={formula.key}
-              onClick={() => setSelectedFormula(formula.key)}
-              className={cn(
-                'p-3 rounded-lg text-left transition-all',
-                selectedFormula === formula.key
-                  ? 'bg-emerald-500/20 border border-emerald-500/50'
-                  : 'bg-slate-800/50 border border-slate-700 hover:border-slate-600'
-              )}
-              title={formula.description}
-            >
-              <div className="font-medium text-white">{formula.label}</div>
-              <div className="text-xs text-slate-400">{formatWeight(oneRMResult[formula.key])}</div>
-            </button>
-          ))}
+          {formulas.map(formula => {
+            const value = oneRMResult[formula.key];
+            return (
+              <button
+                key={formula.key}
+                onClick={() => setSelectedFormula(formula.key)}
+                disabled={value === null}
+                className={cn(
+                  'p-3 rounded-lg text-left transition-all disabled:opacity-40 disabled:cursor-not-allowed',
+                  activeFormula === formula.key
+                    ? 'bg-emerald-500/20 border border-emerald-500/50'
+                    : 'bg-slate-800/50 border border-slate-700 hover:border-slate-600'
+                )}
+                title={formula.key === 'average' ? `Mean of ${validCount} formulas` : formula.description}
+              >
+                <div className="font-medium text-white">{formula.label}</div>
+                <div className="text-xs text-slate-400">{value === null ? `Not valid > ${ONE_RM_BRZYCKI_LANDER_MAX_REPS} reps` : formatWeight(value)}</div>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -186,14 +216,14 @@ export function OneRMEstimator({ defaultWeight = 100, defaultReps = 5, defaultUn
               <div className="text-xs text-slate-400 mb-1">RPE {rpe}</div>
               {[1, 3, 5, 8, 10].map(targetReps => (
                 <div key={targetReps} className="text-xs font-mono text-slate-300">
-                  {targetReps}×: {formatWeight(calculateRPEWeight(oneRMResult[selectedFormula], rpe, targetReps))}
+                  {targetReps}×: {formatWeight(calculateRPEWeight(selectedValue, rpe, targetReps))}
                 </div>
               ))}
             </div>
           ))}
         </div>
         <p className="text-xs text-slate-500 mt-3 text-center">
-          Weights for target RPE at various rep ranges. RPE 10 = failure, RPE 6 = 4 reps in reserve.
+          Weight = 1RM ÷ (1 + (reps + reps in reserve) / 30) (Epley). RPE 10 = failure, RPE 6 = 4 reps in reserve.
         </p>
       </div>
 
@@ -213,16 +243,18 @@ export function OneRMEstimator({ defaultWeight = 100, defaultReps = 5, defaultUn
               </tr>
             </thead>
             <tbody>
-              {formulas.filter(f => f.key !== 'average').map(formula => (
-                <tr key={formula.key} className="border-b border-slate-800/50">
-                  <td className="py-2 font-medium text-white">{formula.label}</td>
-                  <td className="py-2 font-mono text-right text-white">{formatWeight(oneRMResult[formula.key])}</td>
-                  <td className="py-2 font-mono text-right">
-                    {oneRMResult[formula.key] > oneRMResult.average ? '+' : ''}
-                    {formatWeight(oneRMResult[formula.key] - oneRMResult.average)}
-                  </td>
-                </tr>
-              ))}
+              {formulas.filter(f => f.key !== 'average').map(formula => {
+                const value = oneRMResult[formula.key];
+                return (
+                  <tr key={formula.key} className="border-b border-slate-800/50">
+                    <td className="py-2 font-medium text-white">{formula.label}</td>
+                    <td className="py-2 font-mono text-right text-white">{value === null ? 'excluded' : formatWeight(value)}</td>
+                    <td className="py-2 font-mono text-right">
+                      {value === null ? '—' : `${value > oneRMResult.average ? '+' : ''}${formatWeight(value - oneRMResult.average)}`}
+                    </td>
+                  </tr>
+                );
+              })}
               <tr className="bg-emerald-500/10">
                 <td className="py-2 font-bold text-emerald-400">Average (Recommended)</td>
                 <td className="py-2 font-bold font-mono text-right text-emerald-400">{formatWeight(oneRMResult.average)}</td>

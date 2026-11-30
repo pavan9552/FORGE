@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { unstable_rethrow } from 'next/navigation';
 
 // Default profile ID for local-first app
 export const DEFAULT_PROFILE_ID = 'default-profile';
@@ -88,8 +89,12 @@ export async function withProfile<T>(
 ) {
   try {
     const profile = await getActiveProfile();
-    return handler(profile.id);
+    // `await` is required so async errors thrown by the handler reach handleError.
+    return await handler(profile.id);
   } catch (error) {
+    // Let Next.js control-flow signals (prerender bail-out, notFound, redirect)
+    // propagate instead of turning them into 500 responses.
+    unstable_rethrow(error);
     return handleError(error);
   }
 }

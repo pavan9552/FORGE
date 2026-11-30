@@ -6,8 +6,8 @@ export async function GET(request: NextRequest) {
   return withProfile(request, async (profileId) => {
     const { searchParams } = new URL(request.url);
     const type = searchParams.get('type'); // dashboard, trend, weekly
-    const days = searchParams.get('days') ? parseInt(searchParams.get('days')!) : 90;
-    const weekOffset = searchParams.get('weekOffset') ? parseInt(searchParams.get('weekOffset')!) : 0;
+    const days = searchParams.get('days') ? parseInt(searchParams.get('days')!, 10) : 90;
+    const weekOffset = searchParams.get('weekOffset') ? parseInt(searchParams.get('weekOffset')!, 10) : 0; // 0 = this week, -1 = last week
 
     if (type === 'trend') {
       const data = await fatlossService.getTrendAnalysis(profileId, days);

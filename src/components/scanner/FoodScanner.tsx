@@ -1,438 +1,366 @@
 'use client';
 
 import { useState, useCallback } from 'react';
-import { Camera, Upload, Loader2, CheckCircle, AlertCircle, Info, Search, Plus, Minus, X, ChevronDown, ChevronUp, Utensils, Weight, Droplet, Flame, WheatOff, Tag, Star } from 'lucide-react';
+import Link from 'next/link';
+import { Loader2, CheckCircle, AlertCircle, Info, Search, Plus, Utensils, Flame, WheatOff, Tag, Droplet, Barcode, CameraOff } from 'lucide-react';
 import { Button } from '@/components/ui';
 import { Card, CardContent, CardHeader } from '@/components/ui';
 import { Input } from '@/components/ui';
 import { Badge } from '@/components/ui';
 import { cn } from '@/lib/utils';
-import { CameraCapture } from './CameraCapture';
-import { ImageUpload } from './ImageUpload';
+import { toDateKey } from '@/lib/dates';
 
-interface ScannedFood {
+/** Matches ScannedFood in src/lib/services/scanner/scanner.ts. */
+export interface ScannedFood {
+  foodId?: string;
   name: string;
+  brand?: string | null;
   confidence: number;
   calories: number;
   protein: number;
   carbs: number;
   fat: number;
   fiber?: number;
+  per100: { calories: number; protein: number; carbs: number; fat: number; fiber?: number; unit: 'g' | 'ml' };
+  servingSize?: number | null;
+  servingUnit?: string | null;
   portionGrams: number;
   portionDescription: string;
   alternatives: string[];
 }
 
 interface FoodScannerProps {
-  onAddToMeal?: (food: ScannedFood) => void;
+  /** Called after the food was successfully logged to a meal. */
+  onAddToMeal?: (food: ScannedFood, meal: { id: string; type: string }) => void;
   mealType?: string;
+  /** Local day key (yyyy-mm-dd); defaults to today. */
   date?: string;
 }
 
+const MEAL_TYPES = [
+  { key: 'breakfast', label: 'Breakfast' },
+  { key: 'pre_workout', label: 'Pre-Workout' },
+  { key: 'post_workout', label: 'Post-Workout' },
+  { key: 'lunch', label: 'Lunch' },
+  { key: 'snack', label: 'Snack' },
+  { key: 'dinner', label: 'Dinner' },
+];
+
+// Must match MEAL_UNITS in src/lib/services/nutrition.ts.
+const UNITS = ['g', 'ml', 'oz', 'cup', 'tbsp', 'tsp', 'piece', 'serving'];
+
+function guessMealType(): string {
+  const h = new Date().getHours();
+  if (h < 11) return 'breakfast';
+  if (h < 16) return 'lunch';
+  if (h < 18) return 'snack';
+  return 'dinner';
+}
+
+const r1 = (n: number) => Math.round(n * 10) / 10;
+
+/** Client preview only; the server recomputes (per 100 g, ml = density 1, piece = servingSize g). */
+function previewMacros(food: ScannedFood, amount: number, unit: string) {
+  const fixed: Record<string, number> = { g: 1, ml: 1, oz: 28.3495, cup: 240, tbsp: 15, tsp: 5 };
+  const grams = unit === 'piece' || unit === 'serving'
+    ? amount * (food.servingSize && food.servingSize > 0 ? food.servingSize : 100)
+    : amount * (fixed[unit] ?? 1);
+  const f = grams / 100;
+  return {
+    calories: Math.round(food.per100.calories * f),
+    protein: r1(food.per100.protein * f),
+    carbs: r1(food.per100.carbs * f),
+    fat: r1(food.per100.fat * f),
+  };
+}
+
+async function readError(res: Response): Promise<string> {
+  try {
+    const body = await res.json();
+    if (body?.error) return body.error;
+  } catch { /* ignore */ }
+  return `${res.status} ${res.statusText}`;
+}
+
 export function FoodScanner({ onAddToMeal, mealType, date }: FoodScannerProps) {
-  const [mode, setMode] = useState<'camera' | 'upload' | 'manual'>('camera');
-  const [scannedFoods, setScannedFoods] = useState<ScannedFood[]>([]);
-  const [selectedFood, setSelectedFood] = useState<ScannedFood | null>(null);
+  const [mode, setMode] = useState<'search' | 'barcode'>('search');
   const [manualQuery, setManualQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<ScannedFood[]>([]);
+  const [barcode, setBarcode] = useState('');
+  const [searchResults, setSearchResults] = useState<ScannedFood[] | null>(null);
+  const [selectedFood, setSelectedFood] = useState<ScannedFood | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [showManualSearch, setShowManualSearch] = useState(false);
-  const [cameraImage, setCameraImage] = useState<string | null>(null);
-  const [uploadImage, setUploadImage] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  const handleScan = useCallback(async (imageData: string) => {
+  const runLookup = useCallback(async (payload: { query?: string; barcode?: string }) => {
     setLoading(true);
     setError(null);
-
-    try {
-      const formData = new FormData();
-      // Convert base64 to blob
-      const response = await fetch(imageData);
-      const blob = await response.blob();
-      formData.append('image', blob, 'scan.jpg');
-
-      const res = await fetch('/api/scanner/food', {
-        method: 'POST',
-        body: formData,
-      });
-
-      const result = await res.json();
-
-      if (result.success && result.data && result.data.length > 0) {
-        setScannedFoods(result.data);
-        setSelectedFood(result.data[0]);
-      } else if (result.fallbackUsed) {
-        setError(result.error || 'No food recognized. Try manual search.');
-        setShowManualSearch(true);
-      } else {
-        setError(result.error || 'Failed to scan food');
-      }
-    } catch (err) {
-      console.error('Scan error:', err);
-      setError('Failed to process scan');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  const handleManualSearch = useCallback(async (query: string) => {
-    if (!query.trim()) return;
-
-    setLoading(true);
-    setError(null);
-
+    setNotice(null);
+    setSelectedFood(null);
     try {
       const res = await fetch('/api/scanner/food', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: query.trim() }),
+        body: JSON.stringify(payload),
       });
-
+      if (!res.ok) throw new Error(await readError(res));
       const result = await res.json();
-
-      if (result.success && result.data) {
-        setSearchResults(result.data);
-        setShowManualSearch(true);
-      } else {
-        setError('No foods found');
-      }
+      const data: ScannedFood[] = Array.isArray(result.data) ? result.data : [];
+      setSearchResults(data);
+      if (data.length === 0) setNotice(result.message ?? 'No foods found in the local database.');
+      if (data.length === 1) setSelectedFood(data[0]);
     } catch (err) {
-      console.error('Search error:', err);
-      setError('Failed to search');
+      setSearchResults(null);
+      setError(err instanceof Error ? err.message : 'Search failed');
     } finally {
       setLoading(false);
     }
   }, []);
 
-  const handleCameraCapture = useCallback((dataUrl: string) => {
-    setCameraImage(dataUrl);
-    handleScan(dataUrl);
-  }, [handleScan]);
+  const handleManualSearch = (q: string) => {
+    if (q.trim()) runLookup({ query: q.trim() });
+  };
 
-  const handleUploadSelect = useCallback((file: File, preview: string) => {
-    setUploadImage(preview);
-    handleScan(preview);
-  }, [handleScan]);
-
-  const handleUploadRemove = useCallback(() => {
-    setUploadImage(null);
-    setScannedFoods([]);
-    setSelectedFood(null);
-  }, []);
-
-  const adjustPortion = useCallback((food: ScannedFood, delta: number) => {
-    const newPortion = Math.max(10, food.portionGrams + delta);
-    // Calculate nutrition for new portion
-    const ratio = newPortion / food.portionGrams;
-    const updated: ScannedFood = {
-      ...food,
-      calories: Math.round(food.calories * ratio),
-      protein: Math.round(food.protein * ratio * 10) / 10,
-      carbs: Math.round(food.carbs * ratio * 10) / 10,
-      fat: Math.round(food.fat * ratio * 10) / 10,
-      fiber: food.fiber ? Math.round(food.fiber * ratio * 10) / 10 : undefined,
-      portionGrams: newPortion,
-      portionDescription: `${newPortion}g`,
-    };
-    setScannedFoods(prev => prev.map(f => f.name === food.name ? updated : f));
-    if (selectedFood?.name === food.name) {
-      setSelectedFood(updated);
-    }
-  }, [selectedFood]);
-
-  const handleAddToMeal = useCallback(() => {
-    if (selectedFood && onAddToMeal) {
-      onAddToMeal(selectedFood);
-    }
-  }, [selectedFood, onAddToMeal]);
-
-  const handleSelectFood = useCallback((food: ScannedFood) => {
-    setSelectedFood(food);
-  }, []);
+  const handleBarcodeLookup = (code: string) => {
+    if (code.trim()) runLookup({ barcode: code.trim() });
+  };
 
   return (
     <div className="space-y-6">
+      {/* Honest status of image recognition */}
+      <Card variant="default" className="border-accent-orange-border/50 bg-accent-orange-bg/10">
+        <CardContent className="p-4">
+          <div className="flex items-start gap-3">
+            <CameraOff className="w-5 h-5 text-accent-orange flex-shrink-0 mt-0.5" />
+            <div>
+              <p className="font-medium text-text-primary">Photo scanning unavailable</p>
+              <p className="text-sm text-text-muted mt-1">
+                No on-device recognition model installed, so foods can&apos;t be identified from photos.
+                Search the food database or enter a barcode number instead.
+              </p>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
       {/* Mode Selector */}
       <Card variant="default">
         <CardContent className="p-4">
           <div className="flex gap-2" role="tablist">
             <Button
               role="tab"
-              variant={mode === 'camera' ? 'primary' : 'ghost'}
+              aria-selected={mode === 'search'}
+              variant={mode === 'search' ? 'primary' : 'ghost'}
               className="flex-1 flex items-center justify-center gap-2"
-              onClick={() => setMode('camera')}
-            >
-              <Camera className="w-4 h-4" />
-              Camera
-            </Button>
-            <Button
-              role="tab"
-              variant={mode === 'upload' ? 'primary' : 'ghost'}
-              className="flex-1 flex items-center justify-center gap-2"
-              onClick={() => setMode('upload')}
-            >
-              <Upload className="w-4 h-4" />
-              Upload
-            </Button>
-            <Button
-              role="tab"
-              variant={mode === 'manual' ? 'primary' : 'ghost'}
-              className="flex-1 flex items-center justify-center gap-2"
-              onClick={() => { setMode('manual'); setShowManualSearch(true); }}
+              onClick={() => setMode('search')}
             >
               <Search className="w-4 h-4" />
-              Manual
+              Search by name
+            </Button>
+            <Button
+              role="tab"
+              aria-selected={mode === 'barcode'}
+              variant={mode === 'barcode' ? 'primary' : 'ghost'}
+              className="flex-1 flex items-center justify-center gap-2"
+              onClick={() => setMode('barcode')}
+            >
+              <Barcode className="w-4 h-4" />
+              Barcode number
             </Button>
           </div>
         </CardContent>
       </Card>
 
-      {/* Camera Mode */}
-      {mode === 'camera' && (
-        <CameraCapture
-          onCapture={handleCameraCapture}
-          onClose={() => setMode('manual')}
-          title="Food Item"
-          facingMode="environment"
-        />
-      )}
-
-      {/* Upload Mode */}
-      {mode === 'upload' && (
-        <div className="space-y-4">
-          <ImageUpload
-            onImageSelect={handleUploadSelect}
-            onRemove={handleUploadRemove}
-            currentImage={uploadImage}
-            title="Upload Food Photo"
-            accept="image/*"
-            maxSizeMB={10}
-          />
-
-          {scannedFoods.length > 0 && (
-            <ScannedFoodsList
-              foods={scannedFoods}
-              selectedFood={selectedFood}
-              onSelect={handleSelectFood}
-              onAdjustPortion={adjustPortion}
-              onAddToMeal={handleAddToMeal}
-            />
-          )}
-        </div>
-      )}
-
-      {/* Manual Search Mode */}
-      {mode === 'manual' && (
-        <div className="space-y-4">
-          <Card variant="default">
-            <CardContent className="p-4">
+      <Card variant="default">
+        <CardContent className="p-4">
+          {mode === 'search' ? (
+            <>
               <div className="flex gap-2">
                 <Input
                   placeholder="Search food database..."
                   value={manualQuery}
                   onChange={(e) => setManualQuery(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && handleManualSearch(e.currentTarget.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && handleManualSearch(manualQuery)}
                   className="flex-1"
+                  aria-label="Food name"
                 />
-                <Button
-                  onClick={() => handleManualSearch(manualQuery)}
-                  disabled={loading || !manualQuery.trim()}
-                >
+                <Button onClick={() => handleManualSearch(manualQuery)} disabled={loading || !manualQuery.trim()} aria-label="Search">
                   {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
                 </Button>
               </div>
-              <p className="text-xs text-text-muted mt-2">
-                Type a food name to search the local database (86+ foods including 40 Indian foods)
-              </p>
-            </CardContent>
-          </Card>
-
-          {searchResults.length > 0 && (
-            <Card variant="default">
-              <CardHeader>
-                <h3 className="text-lg font-bold text-text-primary">Search Results</h3>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-2 max-h-96 overflow-y-auto">
-                  {searchResults.map((food) => (
-                    <Button
-                      key={food.name}
-                      variant={selectedFood?.name === food.name ? 'primary' : 'ghost'}
-                      className="w-full justify-start gap-3 p-3"
-                      onClick={() => handleSelectFood(food)}
-                    >
-                      <div className="flex-1 text-left">
-                        <p className="font-medium text-text-primary">{food.name}</p>
-                        <p className="text-sm text-text-muted">
-                          {food.calories} kcal • {food.protein}g P • {food.carbs}g C • {food.fat}g F
-                          {food.fiber !== undefined ? ` • ${food.fiber}g Fiber` : ''}
-                          per {food.portionDescription}
-                        </p>
-                      </div>
-                      <Badge variant="blue" size="sm">DB</Badge>
-                    </Button>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
+              <p className="text-xs text-text-muted mt-2">Searches built-in foods and your custom foods by name or brand.</p>
+            </>
+          ) : (
+            <>
+              <div className="flex gap-2">
+                <Input
+                  placeholder="e.g. 8901234567890"
+                  inputMode="numeric"
+                  value={barcode}
+                  onChange={(e) => setBarcode(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && handleBarcodeLookup(barcode)}
+                  className="flex-1"
+                  aria-label="Barcode number"
+                />
+                <Button onClick={() => handleBarcodeLookup(barcode)} disabled={loading || !barcode.trim()} aria-label="Look up barcode">
+                  {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+                </Button>
+              </div>
+              <p className="text-xs text-text-muted mt-2">Type the number printed under the barcode. Only foods in the local database that have a barcode saved can be found.</p>
+            </>
           )}
+        </CardContent>
+      </Card>
 
-          {selectedFood && (
-            <ScannedFoodsList
-              foods={[selectedFood]}
-              selectedFood={selectedFood}
-              onSelect={handleSelectFood}
-              onAdjustPortion={adjustPortion}
-              onAddToMeal={handleAddToMeal}
-              mealType={mealType}
-            />
-          )}
-
-          {error && !searchResults.length && !scannedFoods.length && (
-            <Card variant="default" className="border-accent-orange-border/50 bg-accent-orange-bg/10">
-              <CardContent className="p-4">
-                <div className="flex items-start gap-3">
-                  <Info className="w-5 h-5 text-accent-orange flex-shrink-0 mt-0.5" />
-                  <div>
-                    <p className="font-medium text-text-primary">No Local AI Model Available</p>
-                    <p className="text-sm text-text-muted mt-1">
-                      {error || 'Food recognition requires a local AI model. Use manual search to find foods in the database.'}
-                    </p>
-                    <Button variant="secondary" size="sm" className="mt-2" onClick={() => setShowManualSearch(true)}>
-                      <Search className="w-4 h-4 mr-1" /> Search Database
-                    </Button>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          )}
+      {error && (
+        <div className="flex items-start gap-2 p-3 rounded-xl border border-accent-red/40 bg-accent-red/10 text-sm text-text-primary" role="alert">
+          <AlertCircle className="w-4 h-4 text-accent-red flex-shrink-0 mt-0.5" />
+          {error}
         </div>
+      )}
+      {notice && (
+        <div className="flex items-start gap-2 p-3 rounded-xl border border-border-secondary text-sm text-text-muted">
+          <Info className="w-4 h-4 flex-shrink-0 mt-0.5" />
+          {notice}
+        </div>
+      )}
+
+      {searchResults && searchResults.length > 0 && (
+        <Card variant="default">
+          <CardHeader>
+            <h3 className="text-lg font-bold text-text-primary">Results ({searchResults.length})</h3>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-2 max-h-96 overflow-y-auto">
+              {searchResults.map((food) => (
+                <Button
+                  key={food.foodId ?? food.name}
+                  variant={selectedFood?.foodId === food.foodId ? 'primary' : 'ghost'}
+                  className="w-full justify-start gap-3 p-3 h-auto"
+                  onClick={() => setSelectedFood(food)}
+                >
+                  <div className="flex-1 text-left">
+                    <p className="font-medium text-text-primary">{food.name}{food.brand && food.brand !== 'Generic' ? ` • ${food.brand}` : ''}</p>
+                    <p className="text-sm text-text-muted">
+                      Per 100 {food.per100.unit}: {food.per100.calories} kcal • {food.per100.protein}g P • {food.per100.carbs}g C • {food.per100.fat}g F
+                    </p>
+                  </div>
+                  <Badge variant="blue" size="sm">DB</Badge>
+                </Button>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {selectedFood && (
+        <AddToMealCard
+          key={selectedFood.foodId ?? selectedFood.name}
+          food={selectedFood}
+          defaultMealType={mealType ?? guessMealType()}
+          date={date ?? toDateKey(new Date())}
+          onAdded={onAddToMeal}
+        />
       )}
     </div>
   );
 }
 
-interface ScannedFoodsListProps {
-  foods: ScannedFood[];
-  selectedFood: ScannedFood | null;
-  onSelect: (food: ScannedFood) => void;
-  onAdjustPortion: (food: ScannedFood, delta: number) => void;
-  onAddToMeal: () => void;
-  mealType?: string;
-}
+function AddToMealCard({ food, defaultMealType, date, onAdded }: {
+  food: ScannedFood;
+  defaultMealType: string;
+  date: string;
+  onAdded?: (food: ScannedFood, meal: { id: string; type: string }) => void;
+}) {
+  const isPiece = food.servingUnit === 'piece';
+  const [amount, setAmount] = useState<string>(isPiece ? '1' : String(food.portionGrams));
+  const [unit, setUnit] = useState<string>(isPiece ? 'piece' : food.per100.unit);
+  const [type, setType] = useState(defaultMealType);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [added, setAdded] = useState<string | null>(null);
 
-function ScannedFoodsList({
-  foods,
-  selectedFood,
-  onSelect,
-  onAdjustPortion,
-  onAddToMeal,
-  mealType,
-}: ScannedFoodsListProps) {
+  const amountNum = parseFloat(amount);
+  const valid = Number.isFinite(amountNum) && amountNum > 0;
+  const preview = valid ? previewMacros(food, amountNum, unit) : null;
+
+  const handleAdd = async () => {
+    if (!food.foodId) {
+      setError('This result is not linked to a database food and cannot be logged.');
+      return;
+    }
+    if (!valid) {
+      setError('Amount must be a number greater than 0');
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    setAdded(null);
+    try {
+      const res = await fetch('/api/meals/log-food', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ date, type, foodId: food.foodId, amount: amountNum, unit }),
+      });
+      if (!res.ok) throw new Error(await readError(res));
+      const meal = await res.json();
+      const label = MEAL_TYPES.find(t => t.key === type)?.label ?? type;
+      setAdded(`Added ${amountNum} ${unit} of ${food.name} to ${label} (${date}). Meal total: ${meal.calories} kcal.`);
+      onAdded?.(food, { id: meal.id, type });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to add to meal');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <Card variant="default">
       <CardHeader>
         <h3 className="text-lg font-bold text-text-primary flex items-center gap-2">
           <Utensils className="w-5 h-5" />
-          Identified Foods
+          {food.name}
         </h3>
       </CardHeader>
-      <CardContent>
-        <div className="space-y-4">
-          {foods.map((food) => (
-            <div
-              key={food.name}
-              className={cn(
-                'rounded-xl p-4 border-2 transition-all',
-                selectedFood?.name === food.name
-                  ? 'border-accent-blue bg-accent-blue-bg/10'
-                  : 'border-border-secondary hover:border-accent-blue/50'
-              )}
-              onClick={() => onSelect(food)}
-            >
-              <div className="flex items-start justify-between gap-4">
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap mb-2">
-                    <h4 className="font-bold text-text-primary">{food.name}</h4>
-                    {food.confidence < 1 && (
-                      <Badge variant="blue" size="xs">
-                        {Math.round(food.confidence * 100)}% confidence
-                      </Badge>
-                    )}
-                    {food.confidence === 1 && (
-                      <Badge variant="green" size="xs">Database Match</Badge>
-                    )}
-                  </div>
+      <CardContent className="space-y-4">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-sm">
+          <div className="flex items-center gap-1 text-text-secondary"><Flame className="w-3.5 h-3.5 text-accent-orange" />{preview ? preview.calories : '–'} kcal</div>
+          <div className="flex items-center gap-1 text-text-secondary"><Tag className="w-3.5 h-3.5 text-accent-blue" />{preview ? preview.protein : '–'}g P</div>
+          <div className="flex items-center gap-1 text-text-secondary"><WheatOff className="w-3.5 h-3.5 text-accent-green" />{preview ? preview.carbs : '–'}g C</div>
+          <div className="flex items-center gap-1 text-text-secondary"><Droplet className="w-3.5 h-3.5 text-accent-purple" />{preview ? preview.fat : '–'}g F</div>
+        </div>
+        <p className="text-xs text-text-muted">
+          For {valid ? `${amountNum} ${unit}` : 'the chosen amount'} • database values are per 100 {food.per100.unit}
+          {food.servingSize ? ` • 1 serving/piece = ${food.servingSize} g` : ''}
+          {unit === 'ml' || ['cup', 'tbsp', 'tsp'].includes(unit) ? ' • volume converted assuming 1 g/ml' : ''}
+        </p>
 
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-sm mb-3">
-                    <div className="flex items-center gap-1 text-text-secondary">
-                      <Flame className="w-3.5 h-3.5 text-accent-orange" />
-                      <span>{food.calories} kcal</span>
-                    </div>
-                    <div className="flex items-center gap-1 text-text-secondary">
-                      <Tag className="w-3.5 h-3.5 text-accent-blue" />
-                      <span>{food.protein}g P</span>
-                    </div>
-                    <div className="flex items-center gap-1 text-text-secondary">
-                      <WheatOff className="w-3.5 h-3.5 text-accent-green" />
-                      <span>{food.carbs}g C</span>
-                    </div>
-                    <div className="flex items-center gap-1 text-text-secondary">
-                      <Droplet className="w-3.5 h-3.5 text-accent-purple" />
-                      <span>{food.fat}g F</span>
-                    </div>
-                  </div>
-
-                  {food.fiber !== undefined && (
-                    <div className="flex items-center gap-1 text-sm text-text-muted mb-2">
-                      <WheatOff className="w-3.5 h-3.5 text-accent-green" />
-                      <span>{food.fiber}g Fiber</span>
-                    </div>
-                  )}
-
-                  {/* Portion Control */}
-                  <div className="flex items-center gap-3 pt-2 border-t border-border-secondary/50">
-                    <Weight className="w-4 h-4 text-text-muted" />
-                    <span className="text-sm font-medium text-text-secondary">Portion:</span>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8 p-0"
-                      onClick={(e) => { e.stopPropagation(); onAdjustPortion(food, -10); }}
-                    >
-                      <Minus className="w-4 h-4" />
-                    </Button>
-                    <span className="font-mono font-bold text-text-primary min-w-[60px] text-center">
-                      {food.portionGrams}g
-                    </span>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8 p-0"
-                      onClick={(e) => { e.stopPropagation(); onAdjustPortion(food, 10); }}
-                    >
-                      <Plus className="w-4 h-4" />
-                    </Button>
-                    <span className="text-xs text-text-muted ml-2">{food.portionDescription}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          ))}
+        <div className="flex flex-wrap items-end gap-3">
+          <Input label="Amount" type="number" min="0.1" step="0.1" value={amount} onChange={e => setAmount(e.target.value)} className="w-28" />
+          <div>
+            <label className="block text-sm font-medium text-text-secondary mb-2">Unit</label>
+            <select value={unit} onChange={e => setUnit(e.target.value)} className="px-3 py-2 bg-bg-tertiary border border-border-secondary rounded-lg text-text-primary">
+              {UNITS.map(u => <option key={u} value={u}>{u}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-text-secondary mb-2">Meal</label>
+            <select value={type} onChange={e => setType(e.target.value)} className="px-3 py-2 bg-bg-tertiary border border-border-secondary rounded-lg text-text-primary">
+              {MEAL_TYPES.map(t => <option key={t.key} value={t.key}>{t.label}</option>)}
+            </select>
+          </div>
         </div>
 
-        {selectedFood && (
-          <Button
-            variant="primary"
-            className="w-full mt-4 py-3"
-            onClick={onAddToMeal}
-            size="lg"
-          >
-            <Plus className="w-5 h-5 mr-2" />
-            Add to {mealType || 'Meal'}
-          </Button>
+        {error && <p className="text-sm text-accent-red" role="alert">{error}</p>}
+        {added && (
+          <p className={cn('text-sm text-accent-green flex items-center gap-2')}>
+            <CheckCircle className="w-4 h-4" /> {added} <Link href="/nutrition" className="underline">View in Nutrition</Link>
+          </p>
         )}
+
+        <Button variant="primary" className="w-full py-3" size="lg" onClick={handleAdd} disabled={saving || !valid}>
+          {saving ? <Loader2 className="w-5 h-5 animate-spin" /> : <><Plus className="w-5 h-5 mr-2" />Add to {MEAL_TYPES.find(t => t.key === type)?.label ?? 'Meal'}</>}
+        </Button>
       </CardContent>
     </Card>
   );

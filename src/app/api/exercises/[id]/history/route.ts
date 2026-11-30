@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withProfile } from '@/lib/api-utils';
 import { prisma } from '@/lib/prisma';
+import { COMPLETED_SESSION_WHERE } from '@/lib/services/workout-routine';
 
 export async function GET(
   request: NextRequest,
@@ -14,7 +15,7 @@ export async function GET(
       const sessions = await prisma.workoutSession.findMany({
         where: {
           profileId,
-          status: 'completed',
+          ...COMPLETED_SESSION_WHERE,
           exercises: {
             some: {
               exerciseId,
@@ -35,23 +36,27 @@ export async function GET(
         take: 20,
       });
 
-      const history = sessions.map((session: any) => {
-        const exercise = session.exercises[0];
-        const workingSets = exercise.sets.filter((s: any) => !s.isWarmup);
-        const volume = workingSets.reduce((sum: number, s: any) => sum + s.weight * s.reps, 0);
+      const history = sessions.map((session) => {
+        // A session can contain the exercise more than once; merge its sets.
+        const allSets = session.exercises.flatMap((e) => e.sets);
+        const workingSets = allSets.filter((s) => !s.isWarmup && s.completed);
+        const volume = workingSets.reduce((sum, s) => sum + s.weight * s.reps, 0);
 
         const startedAt = session.startTime || session.date;
         const endedAt = session.endTime;
 
         return {
+          sessionId: session.id,
+          sessionName: session.name,
           date: session.date.toISOString(),
-          sets: exercise.sets.map((s: any) => ({
+          sets: allSets.map((s) => ({
             setNumber: s.setNumber,
             weight: s.weight,
             reps: s.reps,
             rir: s.rir,
             rpe: s.rpe,
             isWarmup: s.isWarmup,
+            completed: s.completed,
           })),
           volume,
           duration: endedAt ? Math.round((endedAt.getTime() - startedAt.getTime()) / 60000) : session.duration,

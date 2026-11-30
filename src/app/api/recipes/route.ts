@@ -1,13 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withProfile } from '@/lib/api-utils';
-import { nutritionService } from '@/lib/services';
+import {
+  nutritionService, readJsonObject, optString, optNumber, parseRecipeFoods, nutritionErrorResponse, NutritionError,
+} from '@/lib/services/nutrition';
 
 export async function GET(request: NextRequest) {
   return withProfile(request, async (profileId) => {
     const { searchParams } = new URL(request.url);
-    const limit = searchParams.get('limit') ? parseInt(searchParams.get('limit')!) : undefined;
-    const offset = searchParams.get('offset') ? parseInt(searchParams.get('offset')!) : undefined;
-
+    const limit = searchParams.get('limit') ? parseInt(searchParams.get('limit')!, 10) : undefined;
+    const offset = searchParams.get('offset') ? parseInt(searchParams.get('offset')!, 10) : undefined;
+    if ((limit !== undefined && !(limit >= 0)) || (offset !== undefined && !(offset >= 0))) {
+      return NextResponse.json({ error: 'limit/offset must be non-negative integers' }, { status: 400 });
+    }
     const recipes = await nutritionService.getRecipes(profileId, { take: limit, skip: offset });
     return NextResponse.json(recipes);
   });
@@ -16,37 +20,28 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   return withProfile(request, async (profileId) => {
     try {
-      const body = await request.json();
-      const { name, description, instructions, servings, prepTime, cookTime, foods, imageUrl, isPublic } = body;
-
-      if (!name || !foods || !Array.isArray(foods)) {
-        return NextResponse.json({ error: 'name and foods array are required' }, { status: 400 });
-      }
+      const body = await readJsonObject(request);
+      const name = optString(body, 'name', 200);
+      if (!name) throw new NutritionError('name is required', 400);
+      const foods = await parseRecipeFoods(profileId, body.foods);
+      if (foods.length === 0) throw new NutritionError('at least one ingredient is required', 400);
 
       const recipe = await nutritionService.createRecipe(profileId, {
         profileId,
         name,
-        description,
-        instructions,
-        servings: servings ?? 1,
-        prepTime,
-        cookTime,
-        imageUrl,
-        isPublic: isPublic ?? false,
-        foods: {
-          create: foods.map((f: any, idx: number) => ({
-            foodId: f.foodId,
-            amount: f.amount,
-            unit: f.unit,
-            order: idx,
-          })),
-        },
+        description: optString(body, 'description', 2000) || null,
+        instructions: optString(body, 'instructions', 10000) || null,
+        servings: Math.max(1, optNumber(body, 'servings', { int: true }) ?? 1),
+        prepTime: optNumber(body, 'prepTime', { int: true }) ?? null,
+        cookTime: optNumber(body, 'cookTime', { int: true }) ?? null,
+        imageUrl: optString(body, 'imageUrl', 2000) || null,
+        isPublic: body.isPublic === true,
+        foods: { create: foods },
       });
-
       return NextResponse.json(recipe, { status: 201 });
     } catch (error) {
-      console.error('Error creating recipe:', error);
-      return NextResponse.json({ error: 'Failed to create recipe' }, { status: 500 });
+      const { body, status } = nutritionErrorResponse(error, 'Failed to create recipe');
+      return NextResponse.json(body, { status });
     }
   });
 }

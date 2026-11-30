@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withProfile, DEFAULT_PROFILE_ID } from '@/lib/api-utils';
-import { workoutSessionService } from '@/lib/services';
+import { withProfile } from '@/lib/api-utils';
+import { workoutSessionService, COMPLETED_SESSION_WHERE } from '@/lib/services/workout-routine';
 import { prisma } from '@/lib/prisma';
 
 export async function GET(
@@ -9,25 +9,25 @@ export async function GET(
 ) {
   return withProfile(request, async (profileId) => {
     const { id } = await params;
-    const session = await workoutSessionService.getById(id);
-    if (!session || session.profileId !== profileId) {
+    const session = await workoutSessionService.getOwned(id, profileId);
+    if (!session) {
       return NextResponse.json({ error: 'Session not found' }, { status: 404 });
     }
 
     // Get previous performance for each exercise in this session
-    const exerciseIds = session.exercises.map((e: any) => e.exerciseId);
-    const routineId = session.routineId;
+    // Most recent earlier completed performance of each exercise (any routine).
+    const exerciseIds = session.exercises.map((e) => e.exerciseId);
 
     const previousSessions = await prisma.workoutSession.findMany({
       where: {
         profileId,
-        completed: true,
+        ...COMPLETED_SESSION_WHERE,
         id: { not: id },
-        ...(routineId ? { routineId } : {}),
+        date: { lt: session.date },
         exercises: { some: { exerciseId: { in: exerciseIds } } },
       },
       orderBy: { date: 'desc' },
-      take: 5,
+      take: 30,
       include: {
         exercises: {
           where: { exerciseId: { in: exerciseIds } },

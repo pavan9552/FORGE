@@ -1,40 +1,44 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withProfile } from '@/lib/api-utils';
-import { lifestyleService } from '@/lib/services';
-import { prisma } from '@/lib/prisma';
+import {
+  lifestyleService,
+  lifestyleGuard,
+  readLifestyleJson,
+  asLifestyleBody,
+  parseLifestyleDay,
+  parseLifestyleRange,
+  parseLifestyleLimit,
+  parseLifestyleNumber,
+  parseLifestyleBool,
+} from '@/lib/services/lifestyle';
 
 export async function GET(request: NextRequest) {
-  return withProfile(request, async (profileId) => {
+  return withProfile(request, (profileId) => lifestyleGuard(async () => {
     const { searchParams } = new URL(request.url);
     const date = searchParams.get('date');
-    const limit = searchParams.get('limit') ? parseInt(searchParams.get('limit')!) : undefined;
-    const startDate = searchParams.get('startDate');
-    const endDate = searchParams.get('endDate');
 
     if (date) {
-      const entry = await lifestyleService.getTodayCreatine(profileId, new Date(date));
+      const entry = await lifestyleService.getTodayCreatine(profileId, parseLifestyleDay(date));
       return NextResponse.json(entry);
     }
 
     const entries = await lifestyleService.getCreatine(profileId, {
-      take: limit,
-      startDate: startDate ? new Date(startDate) : undefined,
-      endDate: endDate ? new Date(endDate) : undefined,
+      take: parseLifestyleLimit(searchParams.get('limit')),
+      startDate: parseLifestyleRange(searchParams.get('startDate'), 'start'),
+      endDate: parseLifestyleRange(searchParams.get('endDate'), 'end'),
     });
     return NextResponse.json(entries);
-  });
+  }));
 }
 
+/** POST { date: yyyy-mm-dd, amount? (g, default 5), taken? (default true) } */
 export async function POST(request: NextRequest) {
-  return withProfile(request, async (profileId) => {
-    try {
-      const body = await request.json();
-      const { date, amount, taken } = body;
-      const entry = await lifestyleService.upsertCreatine(profileId, new Date(date), amount ?? 5, taken ?? true);
-      return NextResponse.json(entry, { status: 201 });
-    } catch (error) {
-      console.error('Error creating creatine entry:', error);
-      return NextResponse.json({ error: 'Failed to create creatine entry' }, { status: 500 });
-    }
-  });
+  return withProfile(request, (profileId) => lifestyleGuard(async () => {
+    const input = asLifestyleBody(await readLifestyleJson(request));
+    const date = parseLifestyleDay(input.date);
+    const amount = parseLifestyleNumber(input, 'amount', { min: 0, max: 50 }) ?? 5;
+    const taken = parseLifestyleBool(input, 'taken') ?? true;
+    const entry = await lifestyleService.upsertCreatine(profileId, date, amount, taken);
+    return NextResponse.json(entry, { status: 201 });
+  }));
 }

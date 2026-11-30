@@ -1,161 +1,343 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { motion } from 'framer-motion';
-import { Dumbbell, Target, Heart, RotateCcw, TrendingUp, BarChart2, Trophy, AlertCircle, CheckCircle, Download, Upload, ChevronDown, Calendar, Plus, Search, Filter } from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui';
+import {
+  Dumbbell, Target, Heart, TrendingUp, TrendingDown, Minus, Download, Plus, Pencil, Trash2, X, AlertCircle, Flame, Loader2,
+} from 'lucide-react';
+import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
+import { Card, CardContent, CardHeader } from '@/components/ui';
 import { Button } from '@/components/ui';
 import { Badge } from '@/components/ui';
 import { Input } from '@/components/ui';
-import { cn, formatDate, formatWeight } from '@/lib/utils';
+import { cn } from '@/lib/utils';
+import { toDateKey, parseDateKey } from '@/lib/dates';
 
-const measurements = [
-  { field: 'weight', label: 'Weight', current: 82.5, unit: 'kg', change: -3.7, target: 78, icon: Dumbbell, color: 'blue' },
-  { field: 'bodyFat', label: 'Body Fat %', current: 18.5, unit: '%', change: -3.0, target: 15, icon: Target, color: 'orange' },
-  { field: 'chest', label: 'Chest', current: 102, unit: 'cm', change: +2, target: 105, icon: Heart, color: 'red' },
-  { field: 'waist', label: 'Waist', current: 84, unit: 'cm', change: -4, target: 80, icon: Heart, color: 'red' },
-  { field: 'arms', label: 'Arms', current: 36, unit: 'cm', change: +1.5, target: 38, icon: Dumbbell, color: 'blue' },
-  { field: 'thighs', label: 'Thighs', current: 58, unit: 'cm', change: +2, target: 60, icon: Dumbbell, color: 'blue' },
-];
+// ---------- Types ----------
 
-const measurementHistory = [
-  { date: '2026-11-24', weight: 82.5, bodyFat: 18.5, chest: 102, waist: 84, arms: 36, thighs: 58 },
-  { date: '2026-11-17', weight: 83.2, bodyFat: 19.1, chest: 101, waist: 85, arms: 35.5, thighs: 57.5 },
-  { date: '2026-11-10', weight: 84.1, bodyFat: 19.8, chest: 100, waist: 86, arms: 35, thighs: 57 },
-  { date: '2026-11-03', weight: 85.0, bodyFat: 20.5, chest: 99, waist: 87, arms: 34.5, thighs: 56.5 },
-  { date: '2026-10-27', weight: 85.8, bodyFat: 21.2, chest: 98, waist: 88, arms: 34, thighs: 56 },
-];
+const FIELDS = [
+  { key: 'weight', label: 'Weight', unit: 'kg', icon: Dumbbell, color: 'blue', lowerIsBetter: true },
+  { key: 'bodyFat', label: 'Body Fat', unit: '%', icon: Target, color: 'orange', lowerIsBetter: true },
+  { key: 'muscleMass', label: 'Muscle Mass', unit: 'kg', icon: Dumbbell, color: 'green', lowerIsBetter: false },
+  { key: 'chest', label: 'Chest', unit: 'cm', icon: Heart, color: 'red', lowerIsBetter: null },
+  { key: 'waist', label: 'Waist', unit: 'cm', icon: Heart, color: 'red', lowerIsBetter: true },
+  { key: 'hips', label: 'Hips', unit: 'cm', icon: Heart, color: 'purple', lowerIsBetter: null },
+  { key: 'shoulder', label: 'Shoulders', unit: 'cm', icon: Dumbbell, color: 'blue', lowerIsBetter: null },
+  { key: 'neck', label: 'Neck', unit: 'cm', icon: Heart, color: 'purple', lowerIsBetter: null },
+  { key: 'bicep', label: 'Bicep', unit: 'cm', icon: Dumbbell, color: 'blue', lowerIsBetter: false },
+  { key: 'forearm', label: 'Forearm', unit: 'cm', icon: Dumbbell, color: 'blue', lowerIsBetter: null },
+  { key: 'thigh', label: 'Thigh', unit: 'cm', icon: Dumbbell, color: 'green', lowerIsBetter: null },
+  { key: 'calf', label: 'Calf', unit: 'cm', icon: Dumbbell, color: 'green', lowerIsBetter: null },
+] as const;
 
-function WeightChart() {
-  const data = measurementHistory.slice().reverse();
-  const max = Math.max(...data.map(d => d.weight));
-  const min = Math.min(...data.map(d => d.weight));
-  const range = max - min || 1;
-  const width = 320;
-  const height = 160;
-  const stepX = width / (data.length - 1);
+type FieldKey = typeof FIELDS[number]['key'];
 
-  const points = data.map((d, i) => {
-    const x = i * stepX;
-    const y = height - 20 - ((d.weight - min) / range) * (height - 40);
-    return `${x},${y}`;
-  }).join(' ');
+type Measurement = {
+  id: string;
+  date: string;
+  notes: string | null;
+  createdAt: string;
+} & Record<FieldKey, number | null>;
 
-  const areaPoints = `${width},${height - 20} ${points} 0,${height - 20}`;
+interface FatLossDashboard {
+  leanMass: number | null;
+  fatMass: number | null;
+  rollingAvg7: number | null;
+  weeklyRate: number | null;
+  compositionTrend: string | null;
+  bmr: number | null;
+  bmrNote: string | null;
+  estimatedDailyExpenditure: number | null;
+  avgDailyIntake: number | null;
+  avgDailyDeficit: number | null;
+  nutritionDaysLogged: number;
+  weeklySteps: number | null;
+  weeklyCardioSessions: number;
+  weeklyCardioCalories: number;
+  adherenceScore: number | null;
+}
+
+type FormState = { date: string; notes: string } & Record<FieldKey, string>;
+
+const emptyForm = (): FormState => ({
+  date: toDateKey(),
+  notes: '',
+  ...(Object.fromEntries(FIELDS.map(f => [f.key, ''])) as Record<FieldKey, string>),
+});
+
+// ---------- Helpers ----------
+
+/** Day key of a stored measurement date (stored at local midnight → local day). */
+const dayKey = (iso: string) => toDateKey(new Date(iso));
+const fmtDay = (iso: string) =>
+  (parseDateKey(dayKey(iso)) ?? new Date(iso)).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+const fmtNum = (n: number, dp = 1) => (Number.isInteger(n) ? String(n) : n.toFixed(dp));
+
+async function readError(res: Response) {
+  try {
+    const body = await res.json();
+    if (body?.error) return String(body.error);
+  } catch { /* ignore */ }
+  return `Request failed (${res.status})`;
+}
+
+function csvEscape(v: string) {
+  return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+}
+
+// ---------- Components ----------
+
+function TrendChart({ data, field, unit, color }: { data: Measurement[]; field: FieldKey; unit: string; color: string }) {
+  const points = data
+    .filter(m => m[field] != null)
+    .map(m => ({ day: dayKey(m.date), label: fmtDay(m.date), value: m[field] as number }))
+    .sort((a, b) => a.day.localeCompare(b.day));
+
+  if (points.length < 2) {
+    return (
+      <div className="h-64 flex items-center justify-center text-sm text-text-muted">
+        Not enough data — log at least two entries to see a trend.
+      </div>
+    );
+  }
 
   return (
-    <div className="relative h-72">
-      <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-full" role="img">
-        <defs>
-          <linearGradient id="weightGradient" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="var(--color-accent-blue)" stopOpacity={0.3} />
-            <stop offset="100%" stopColor="var(--color-accent-blue)" stopOpacity={0} />
-          </linearGradient>
-        </defs>
-        <g stroke="var(--color-border-primary)" strokeDasharray="4,4" strokeWidth="0.5">
-          {(() => {
-            const lines: React.ReactElement[] = [];
-            [20, 40, 60, 80, 100, 120, 140, 160, 180].forEach((y) => {
-              lines.push(<line key={`h-${y}`} x1="50" y1={y} x2="350" y2={y} />);
-            });
-            [100, 150, 200, 250, 300].forEach((x) => {
-              lines.push(<line key={`v-${x}`} x1={x} y1="20" x2={x} y2="180" />);
-            });
-            return lines;
-          })()}
-        </g>
-        <path d={areaPoints} fill="url(#weightGradient)" stroke="none" />
-        <path d={points} fill="none" stroke="var(--color-accent-blue)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-        {data.map((d, i) => {
-          const x = i * stepX;
-          const y = height - 20 - ((d.weight - min) / range) * (height - 40);
-          return <circle key={i} cx={x} cy={y} r="5" fill="var(--color-accent-blue)" stroke="var(--color-bg-primary)" strokeWidth="3" />;
-        })}
-        <g fill="var(--color-text-muted)" fontSize="10" fontFamily="system-ui">
-          <text x="30" y="145" textAnchor="end" dominantBaseline="middle">86</text>
-          <text x="30" y="100" textAnchor="end" dominantBaseline="middle">84</text>
-          <text x="30" y="55" textAnchor="end" dominantBaseline="middle">82</text>
-          <text x="30" y="20" textAnchor="end" dominantBaseline="middle">80</text>
-        </g>
-        <g fill="var(--color-text-muted)" fontSize="10" fontFamily="system-ui" textAnchor="middle">
-          <text x="50" y="190">Oct 25</text>
-          <text x="150" y="190">Nov 1</text>
-          <text x="250" y="190">Nov 8</text>
-          <text x="350" y="190">Nov 15</text>
-        </g>
-      </svg>
+    <div className="h-64">
+      <ResponsiveContainer width="100%" height="100%">
+        <LineChart data={points} margin={{ top: 10, right: 16, bottom: 0, left: -8 }}>
+          <CartesianGrid stroke="var(--color-border-primary)" strokeDasharray="4 4" vertical={false} />
+          <XAxis
+            dataKey="day"
+            tick={{ fill: 'var(--color-text-muted)', fontSize: 11 }}
+            tickFormatter={(d: string) => (parseDateKey(d) ?? new Date()).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+            stroke="var(--color-border-primary)"
+          />
+          <YAxis
+            domain={['dataMin - 1', 'dataMax + 1']}
+            tick={{ fill: 'var(--color-text-muted)', fontSize: 11 }}
+            tickFormatter={(v: number) => fmtNum(v)}
+            stroke="var(--color-border-primary)"
+            width={48}
+          />
+          <Tooltip
+            contentStyle={{ background: 'var(--color-bg-secondary)', border: '1px solid var(--color-border-primary)', borderRadius: 8 }}
+            labelFormatter={(d) => (parseDateKey(String(d)) ?? new Date()).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+            formatter={(v) => [`${fmtNum(Number(v))} ${unit}`, '']}
+          />
+          <Line type="monotone" dataKey="value" stroke={`var(--color-accent-${color})`} strokeWidth={3} dot={{ r: 4 }} activeDot={{ r: 6 }} />
+        </LineChart>
+      </ResponsiveContainer>
     </div>
   );
 }
 
-function BodyFatChart() {
-  const data = measurementHistory.slice().reverse().map(d => d.bodyFat);
-  const max = Math.max(...data);
-  const min = Math.min(...data);
-  const range = max - min || 1;
-  const width = 320;
-  const height = 160;
-  const stepX = width / (data.length - 1);
+function MeasurementModal({
+  initial, editingId, onClose, onSaved,
+}: {
+  initial: FormState;
+  editingId: string | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [form, setForm] = useState<FormState>(initial);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const points = data.map((value, i) => {
-    const x = i * stepX;
-    const y = height - 20 - ((value - min) / range) * (height - 40);
-    return `${x},${y}`;
-  }).join(' ');
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
 
-  const areaPoints = `${width},${height - 20} ${points} 0,${height - 20}`;
+    const payload: Record<string, unknown> = { date: form.date, notes: form.notes.trim() || null };
+    let hasValue = false;
+    for (const f of FIELDS) {
+      const raw = form[f.key].trim();
+      if (raw === '') {
+        if (editingId) payload[f.key] = null; // clear on edit
+        continue;
+      }
+      const n = Number(raw);
+      if (!Number.isFinite(n) || n <= 0) {
+        setError(`${f.label} must be a positive number`);
+        return;
+      }
+      payload[f.key] = n;
+      hasValue = true;
+    }
+    if (!hasValue) {
+      setError('Enter at least one measurement');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const res = await fetch(editingId ? `/api/measurements/${editingId}` : '/api/measurements', {
+        method: editingId ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        setError(await readError(res));
+        return;
+      }
+      onSaved();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Network error');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
-    <div className="relative h-72">
-      <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-full" role="img">
-        <defs>
-          <linearGradient id="bodyfatGradient" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="var(--color-accent-orange)" stopOpacity={0.3} />
-            <stop offset="100%" stopColor="var(--color-accent-orange)" stopOpacity={0} />
-          </linearGradient>
-        </defs>
-        <g stroke="var(--color-border-primary)" strokeDasharray="4,4" strokeWidth="0.5">
-          {(() => {
-            const lines: React.ReactElement[] = [];
-            [20, 40, 60, 80, 100, 120, 140, 160, 180].forEach((y) => {
-              lines.push(<line key={`h-${y}`} x1="50" y1={y} x2="350" y2={y} />);
-            });
-            [100, 150, 200, 250, 300].forEach((x) => {
-              lines.push(<line key={`v-${x}`} x1={x} y1="20" x2={x} y2="180" />);
-            });
-            return lines;
-          })()}
-        </g>
-        <path d={areaPoints} fill="url(#bodyfatGradient)" stroke="none" />
-        <path d={points} fill="none" stroke="var(--color-accent-orange)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-        {data.map((value, i) => {
-          const x = i * stepX;
-          const y = height - 20 - ((value - min) / range) * (height - 40);
-          return <circle key={i} cx={x} cy={y} r="5" fill="var(--color-accent-orange)" stroke="var(--color-bg-primary)" strokeWidth="3" />;
-        })}
-        <g fill="var(--color-text-muted)" fontSize="10" fontFamily="system-ui">
-          <text x="30" y="125" textAnchor="end" dominantBaseline="middle">22%</text>
-          <text x="30" y="90" textAnchor="end" dominantBaseline="middle">19%</text>
-          <text x="30" y="55" textAnchor="end" dominantBaseline="middle">16%</text>
-          <text x="30" y="20" textAnchor="end" dominantBaseline="middle">13%</text>
-        </g>
-        <g fill="var(--color-text-muted)" fontSize="10" fontFamily="system-ui" textAnchor="middle">
-          <text x="50" y="190">Oct 25</text>
-          <text x="150" y="190">Nov 1</text>
-          <text x="250" y="190">Nov 8</text>
-          <text x="350" y="190">Nov 15</text>
-        </g>
-      </svg>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
+      <div
+        className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-bg-secondary border border-border-primary p-6"
+        onClick={e => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+      >
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-xl font-bold text-text-primary">{editingId ? 'Edit Measurement' : 'Log Measurement'}</h2>
+          <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close"><X className="w-5 h-5" /></Button>
+        </div>
+        <form onSubmit={submit} className="space-y-4">
+          <Input
+            label="Date"
+            type="date"
+            value={form.date}
+            max={toDateKey()}
+            onChange={e => setForm({ ...form, date: e.target.value })}
+            required
+          />
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            {FIELDS.map(f => (
+              <Input
+                key={f.key}
+                id={`m-${f.key}`}
+                label={`${f.label} (${f.unit})`}
+                type="number"
+                inputMode="decimal"
+                step="0.1"
+                min="0"
+                value={form[f.key]}
+                onChange={e => setForm({ ...form, [f.key]: e.target.value })}
+              />
+            ))}
+          </div>
+          <Input label="Notes" value={form.notes} maxLength={1000} onChange={e => setForm({ ...form, notes: e.target.value })} />
+          {error && (
+            <div className="flex items-center gap-2 text-sm text-accent-red">
+              <AlertCircle className="w-4 h-4" /> {error}
+            </div>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
+            <Button type="submit" disabled={saving}>
+              {saving && <Loader2 className="w-4 h-4 mr-1 animate-spin" />}
+              {editingId ? 'Save Changes' : 'Save Entry'}
+            </Button>
+          </div>
+        </form>
+      </div>
     </div>
   );
 }
+
+// ---------- Page ----------
 
 export default function ProgressPage() {
-  const [currentDate, setCurrentDate] = useState<string>('');
+  const [measurements, setMeasurements] = useState<Measurement[]>([]); // newest first
+  const [fatloss, setFatloss] = useState<FatLossDashboard | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [fatlossError, setFatlossError] = useState<string | null>(null);
+  const [modal, setModal] = useState<{ form: FormState; id: string | null } | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  useEffect(() => {
-    setCurrentDate(formatDate(new Date()));
+  const load = useCallback(async () => {
+    setError(null);
+    setFatlossError(null);
+    try {
+      const [mRes, fRes] = await Promise.all([fetch('/api/measurements'), fetch('/api/fatloss')]);
+      if (!mRes.ok) throw new Error(await readError(mRes));
+      setMeasurements(await mRes.json());
+      if (fRes.ok) setFatloss(await fRes.json());
+      else setFatlossError(await readError(fRes));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load measurements');
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  // Fields that have at least one value logged.
+  const usedFields = useMemo(
+    () => FIELDS.filter(f => measurements.some(m => m[f.key] != null)),
+    [measurements]
+  );
+
+  // Latest value per field and change vs the previous value of that field.
+  const summary = useMemo(() => usedFields.map(f => {
+    const values = measurements.filter(m => m[f.key] != null); // newest first
+    const current = values[0][f.key] as number;
+    const previous = values.length > 1 ? (values[1][f.key] as number) : null;
+    const first = values[values.length - 1][f.key] as number;
+    return {
+      ...f,
+      current,
+      currentDate: values[0].date,
+      change: previous !== null ? Math.round((current - previous) * 10) / 10 : null,
+      totalChange: values.length > 1 ? Math.round((current - first) * 10) / 10 : null,
+    };
+  }), [usedFields, measurements]);
+
+  const openNew = () => setModal({ form: emptyForm(), id: null });
+  const openEdit = (m: Measurement) => setModal({
+    id: m.id,
+    form: {
+      date: dayKey(m.date),
+      notes: m.notes ?? '',
+      ...(Object.fromEntries(FIELDS.map(f => [f.key, m[f.key] != null ? String(m[f.key]) : ''])) as Record<FieldKey, string>),
+    },
+  });
+
+  const remove = async (m: Measurement) => {
+    if (!window.confirm(`Delete the measurement from ${fmtDay(m.date)}? This cannot be undone.`)) return;
+    setDeletingId(m.id);
+    setError(null);
+    try {
+      const res = await fetch(`/api/measurements/${m.id}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error(await readError(res));
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to delete');
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const exportCsv = () => {
+    const cols = usedFields;
+    const header = ['date', ...cols.map(f => `${f.key} (${f.unit})`), 'notes'];
+    const rows = [...measurements].reverse().map(m => [
+      dayKey(m.date),
+      ...cols.map(f => (m[f.key] != null ? String(m[f.key]) : '')),
+      m.notes ?? '',
+    ]);
+    const csv = [header, ...rows].map(r => r.map(csvEscape).join(',')).join('\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `measurements-${toDateKey()}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const weightSummary = summary.find(s => s.key === 'weight');
+  const bodyFatSummary = summary.find(s => s.key === 'bodyFat');
 
   return (
     <div className="p-4 md:p-6 lg:p-8 space-y-6">
@@ -170,283 +352,254 @@ export default function ProgressPage() {
           <h1 className="text-3xl md:text-4xl font-bold text-text-primary">Progress</h1>
           <p className="mt-1 text-text-secondary">Track your body transformation over time</p>
         </div>
-        <div className="flex items-center gap-3">
-          <Button variant="ghost" size="lg">
-            <Calendar className="w-5 h-5" />
-            <span className="hidden sm:inline">{currentDate}</span>
-          </Button>
-          <Button variant="secondary" size="lg">
-            <Plus className="w-5 h-5" />
-            <span>Log Measurement</span>
-          </Button>
-        </div>
+        <Button variant="secondary" size="lg" onClick={openNew}>
+          <Plus className="w-5 h-5" />
+          <span>Log Measurement</span>
+        </Button>
       </motion.div>
 
-      {/* Key Metrics */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, delay: 0.1 }}
-        className="grid grid-cols-2 lg:grid-cols-6 gap-4"
-      >
-        {measurements.map((metric, index) => (
-          <motion.div key={metric.field} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, delay: 0.1 + index * 0.05 }}>
-            <Card variant="hover">
-              <CardContent className="p-5">
-                <div className="flex items-start justify-between">
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style={{ backgroundColor: `var(--color-accent-${metric.color}-bg)` }}>
-                        <metric.icon className="w-5 h-5" style={{ color: `var(--color-accent-${metric.color})` }} />
-                      </div>
-                      <div>
-                        <p className="text-xs font-medium text-text-muted uppercase tracking-wider">{metric.label}</p>
-                        <div className="flex items-baseline gap-1">
-                          <p className="text-2xl font-bold text-text-primary">{formatWeight(metric.current, metric.unit as 'kg' | 'lb')}</p>
-                          <span className="text-sm text-text-muted">{metric.unit}</span>
+      {error && (
+        <div className="flex items-center gap-2 rounded-xl border border-accent-red/40 bg-accent-red/10 p-3 text-sm text-accent-red">
+          <AlertCircle className="w-4 h-4 flex-shrink-0" />
+          <span className="flex-1">{error}</span>
+          <Button variant="ghost" size="sm" onClick={() => { setLoading(true); load(); }}>Retry</Button>
+        </div>
+      )}
+
+      {loading ? (
+        <div className="flex items-center justify-center py-24 text-text-muted">
+          <Loader2 className="w-6 h-6 animate-spin mr-2" /> Loading measurements…
+        </div>
+      ) : measurements.length === 0 && !error ? (
+        <Card variant="default">
+          <CardContent className="py-16 text-center">
+            <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-accent-blue-bg flex items-center justify-center">
+              <Dumbbell className="w-8 h-8 text-accent-blue" />
+            </div>
+            <h3 className="text-lg font-semibold text-text-primary mb-2">No measurements yet</h3>
+            <p className="text-text-muted mb-6">Log your weight and body measurements to start tracking progress.</p>
+            <Button onClick={openNew}><Plus className="w-4 h-4 mr-1" /> Log your first measurement</Button>
+          </CardContent>
+        </Card>
+      ) : measurements.length > 0 && (
+        <>
+          {/* Key Metrics */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 xl:grid-cols-6 gap-4">
+            {summary.map((metric, index) => {
+              const good = metric.change === null || metric.change === 0 || metric.lowerIsBetter === null
+                ? null
+                : (metric.change < 0) === metric.lowerIsBetter;
+              const Icon = metric.icon;
+              return (
+                <motion.div key={metric.key} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, delay: 0.05 * index }}>
+                  <Card variant="hover">
+                    <CardContent className="p-5">
+                      <div className="flex items-center gap-2">
+                        <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style={{ backgroundColor: `var(--color-accent-${metric.color}-bg)` }}>
+                          <Icon className="w-5 h-5" style={{ color: `var(--color-accent-${metric.color})` }} />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-medium text-text-muted uppercase tracking-wider truncate">{metric.label}</p>
+                          <div className="flex items-baseline gap-1">
+                            <p className="text-2xl font-bold text-text-primary">{fmtNum(metric.current)}</p>
+                            <span className="text-sm text-text-muted">{metric.unit}</span>
+                          </div>
                         </div>
                       </div>
+                      <div className="mt-3 flex items-center gap-2 text-sm">
+                        {metric.change === null ? (
+                          <span className="text-text-muted text-xs">First entry · {fmtDay(metric.currentDate)}</span>
+                        ) : (
+                          <span
+                            className={cn(
+                              'font-medium flex items-center gap-1',
+                              good === null ? 'text-text-secondary' : good ? 'text-accent-green' : 'text-accent-red'
+                            )}
+                            title="Change vs previous entry"
+                          >
+                            {metric.change > 0 ? <TrendingUp className="w-3.5 h-3.5" /> : metric.change < 0 ? <TrendingDown className="w-3.5 h-3.5" /> : <Minus className="w-3.5 h-3.5" />}
+                            {metric.change > 0 ? '+' : ''}{fmtNum(metric.change)}{metric.unit}
+                            <span className="text-xs text-text-muted font-normal">vs prev</span>
+                          </span>
+                        )}
+                      </div>
+                    </CardContent>
+                  </Card>
+                </motion.div>
+              );
+            })}
+          </div>
+
+          {/* Charts */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <Card variant="default">
+              <CardHeader className="pb-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-accent-blue-bg flex items-center justify-center">
+                      <Dumbbell className="w-5 h-5 text-accent-blue" />
                     </div>
-                    <div className="mt-3 flex items-center gap-3">
-                      <span className={cn('text-sm font-medium flex items-center gap-1', metric.change < 0 ? 'text-accent-green' : 'text-accent-red')}>
-                        {metric.change < 0 ? <TrendingUp className="w-3.5 h-3.5" /> : <TrendingUp className="w-3.5 h-3.5" />}
-                        {metric.change > 0 ? '+' : ''}{metric.change}{metric.unit}
-                      </span>
-                      <span className="text-xs text-text-muted">Target: {metric.target}{metric.unit}</span>
+                    <div>
+                      <h3 className="text-lg font-bold text-text-primary">Weight Trend</h3>
+                      <p className="text-sm text-text-muted">
+                        {weightSummary
+                          ? `${fmtNum(weightSummary.current)} kg${weightSummary.totalChange !== null ? ` • ${weightSummary.totalChange > 0 ? '+' : ''}${fmtNum(weightSummary.totalChange)} kg overall` : ''}`
+                          : 'No weight logged'}
+                      </p>
                     </div>
                   </div>
+                  {fatloss?.weeklyRate != null && (
+                    <Badge variant={fatloss.weeklyRate < 0 ? 'green' : fatloss.weeklyRate > 0 ? 'orange' : 'gray'} size="sm" dot>
+                      {fatloss.weeklyRate > 0 ? '+' : ''}{fatloss.weeklyRate} kg/wk
+                    </Badge>
+                  )}
                 </div>
+              </CardHeader>
+              <CardContent>
+                <TrendChart data={measurements} field="weight" unit="kg" color="blue" />
               </CardContent>
             </Card>
-          </motion.div>
-        ))}
-      </motion.div>
 
-      {/* Charts */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, delay: 0.2 }}
-        className="grid grid-cols-1 lg:grid-cols-2 gap-6"
-      >
-        <Card variant="default">
-          <CardHeader className="pb-3">
-            <div className="flex items-center justify-between">
+            <Card variant="default">
+              <CardHeader className="pb-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-accent-orange-bg flex items-center justify-center">
+                    <Target className="w-5 h-5 text-accent-orange" />
+                  </div>
+                  <div>
+                    <h3 className="text-lg font-bold text-text-primary">Body Fat %</h3>
+                    <p className="text-sm text-text-muted">
+                      {bodyFatSummary
+                        ? `${fmtNum(bodyFatSummary.current)}%${bodyFatSummary.totalChange !== null ? ` • ${bodyFatSummary.totalChange > 0 ? '+' : ''}${fmtNum(bodyFatSummary.totalChange)}% overall` : ''}`
+                        : 'No body fat logged'}
+                    </p>
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent>
+                <TrendChart data={measurements} field="bodyFat" unit="%" color="orange" />
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Body composition & energy balance (last 7 days) */}
+          <Card variant="default">
+            <CardHeader className="pb-3">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-accent-blue-bg flex items-center justify-center">
-                  <Dumbbell className="w-5 h-5 text-accent-blue" />
+                <div className="w-10 h-10 rounded-xl bg-accent-red-bg flex items-center justify-center">
+                  <Flame className="w-5 h-5 text-accent-red" />
                 </div>
                 <div>
-                  <h3 className="text-lg font-bold text-text-primary">Weight Trend</h3>
-                  <p className="text-sm text-text-muted">82.5 kg • -3.7 kg this period</p>
+                  <h3 className="text-lg font-bold text-text-primary">Body Composition & Energy Balance</h3>
+                  <p className="text-sm text-text-muted">Estimates from your logged data, last 7 days</p>
                 </div>
               </div>
-              <Badge variant="green" size="sm" dot>Down 4.3%</Badge>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <WeightChart />
-          </CardContent>
-        </Card>
+            </CardHeader>
+            <CardContent>
+              {fatlossError ? (
+                <div className="flex items-center gap-2 text-sm text-accent-red"><AlertCircle className="w-4 h-4" /> {fatlossError}</div>
+              ) : !fatloss ? (
+                <p className="text-sm text-text-muted">Not enough data</p>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                    {[
+                      { label: 'Lean mass', value: fatloss.leanMass != null ? `${fatloss.leanMass} kg` : null },
+                      { label: 'Fat mass', value: fatloss.fatMass != null ? `${fatloss.fatMass} kg` : null },
+                      { label: '7-entry avg weight', value: fatloss.rollingAvg7 != null ? `${fatloss.rollingAvg7} kg` : null },
+                      { label: 'BMR (est.)', value: fatloss.bmr != null ? `${fatloss.bmr.toLocaleString()} kcal` : null },
+                      { label: 'Daily expenditure (est.)', value: fatloss.estimatedDailyExpenditure != null ? `${fatloss.estimatedDailyExpenditure.toLocaleString()} kcal` : null },
+                      { label: 'Avg daily intake', value: fatloss.avgDailyIntake != null ? `${fatloss.avgDailyIntake.toLocaleString()} kcal` : null },
+                      {
+                        label: 'Avg daily balance',
+                        value: fatloss.avgDailyDeficit != null
+                          ? `${fatloss.avgDailyDeficit >= 0 ? '−' : '+'}${Math.abs(fatloss.avgDailyDeficit).toLocaleString()} kcal`
+                          : null,
+                      },
+                      { label: 'Adherence to targets', value: fatloss.adherenceScore != null ? `${fatloss.adherenceScore}/100` : null },
+                    ].map(item => (
+                      <div key={item.label} className="rounded-xl bg-bg-tertiary p-4">
+                        <p className="text-xs text-text-muted uppercase tracking-wider">{item.label}</p>
+                        <p className={cn('mt-1 font-bold', item.value ? 'text-lg text-text-primary' : 'text-sm text-text-muted')}>
+                          {item.value ?? 'Not enough data'}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="mt-3 space-y-1 text-xs text-text-muted">
+                    {fatloss.bmrNote && <p>BMR: {fatloss.bmrNote}.</p>}
+                    {fatloss.avgDailyIntake == null && (
+                      <p>Intake needs at least 3 days of logged meals in the last 7 days ({fatloss.nutritionDaysLogged} logged).</p>
+                    )}
+                    <p>Expenditure = BMR × 1.2 + steps + logged cardio; strength training is not included.</p>
+                  </div>
+                </>
+              )}
+            </CardContent>
+          </Card>
 
-        <Card variant="default">
-          <CardHeader className="pb-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-accent-orange-bg flex items-center justify-center">
-                  <Target className="w-5 h-5 text-accent-orange" />
-                </div>
-                <div>
-                  <h3 className="text-lg font-bold text-text-primary">Body Fat %</h3>
-                  <p className="text-sm text-text-muted">18.5% • -3.0% this period</p>
-                </div>
-              </div>
-              <Badge variant="green" size="sm" dot>Down 14%</Badge>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <BodyFatChart />
-          </CardContent>
-        </Card>
-      </motion.div>
-
-      {/* 3D Body Visualization Placeholder */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, delay: 0.2 }}
-      >
-        <Card variant="default">
-          <CardHeader className="pb-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-accent-purple-bg flex items-center justify-center">
-                  <Heart className="w-5 h-5 text-accent-purple" />
-                </div>
-                <div>
-                  <h3 className="text-lg font-bold text-text-primary">3D Body Visualization</h3>
-                  <p className="text-sm text-text-muted">Interactive body model with measurement overlays</p>
-                </div>
-              </div>
-              <Badge variant="purple" size="sm">Phase 3</Badge>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="aspect-video bg-bg-tertiary rounded-xl flex items-center justify-center border border-border-primary/50 relative overflow-hidden">
-              <div className="text-center p-8">
-                <div className="w-20 h-20 mx-auto mb-4 rounded-full bg-accent-purple-bg/20 flex items-center justify-center">
-                  <RotateCcw className="w-10 h-10 text-accent-purple" />
-                </div>
-                <h4 className="text-lg font-semibold text-text-primary mb-2">3D Body Model</h4>
-                <p className="text-text-muted mb-4 max-w-md mx-auto">
-                  Interactive 3D body visualization with React Three Fiber. Tap measurements to highlight on model.
-                </p>
-                <Button variant="ghost" size="sm">
+          {/* Measurement History */}
+          <div>
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-xl font-bold text-text-primary">Measurement History</h2>
+              <div className="flex items-center gap-2">
+                <Button variant="ghost" size="sm" onClick={exportCsv}>
+                  <Download className="w-4 h-4 mr-1" />
+                  Export CSV
+                </Button>
+                <Button variant="secondary" size="sm" onClick={openNew}>
                   <Plus className="w-4 h-4 mr-1" />
-                  Enable in Phase 3
+                  Add Entry
                 </Button>
               </div>
-              <svg className="absolute inset-0 opacity-10" viewBox="0 0 400 225" preserveAspectRatio="none">
-                <defs>
-                  <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
-                    <path d="M 20 0 L 0 0 0 20" fill="none" stroke="currentColor" strokeWidth="0.5" />
-                  </pattern>
-                </defs>
-                <rect width="100%" height="100%" fill="url(#grid)" />
-              </svg>
             </div>
-          </CardContent>
-        </Card>
-      </motion.div>
-
-      {/* Measurement History */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, delay: 0.3 }}
-      >
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-xl font-bold text-text-primary">Measurement History</h2>
-          <div className="flex items-center gap-2">
-            <Button variant="ghost" size="sm">
-              <Download className="w-4 h-4 mr-1" />
-              Export CSV
-            </Button>
-            <Button variant="secondary" size="sm">
-              <Plus className="w-4 h-4 mr-1" />
-              Add Entry
-            </Button>
+            <Card variant="default">
+              <div className="overflow-x-auto">
+                <table className="w-full">
+                  <thead>
+                    <tr className="border-b border-border-primary text-left text-sm font-medium text-text-secondary">
+                      <th className="p-4">Date</th>
+                      {usedFields.map(f => <th key={f.key} className="p-4 whitespace-nowrap">{f.label} ({f.unit})</th>)}
+                      <th className="p-4">Notes</th>
+                      <th className="p-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {measurements.map(entry => (
+                      <tr key={entry.id} className="border-b border-border-primary/50 hover:bg-bg-tertiary/50 transition-colors">
+                        <td className="p-4 font-medium text-text-primary whitespace-nowrap">{fmtDay(entry.date)}</td>
+                        {usedFields.map(f => (
+                          <td key={f.key} className="p-4 text-text-secondary">{entry[f.key] != null ? fmtNum(entry[f.key] as number) : '—'}</td>
+                        ))}
+                        <td className="p-4 text-text-muted text-sm max-w-[200px] truncate" title={entry.notes ?? ''}>{entry.notes || ''}</td>
+                        <td className="p-4">
+                          <div className="flex justify-end gap-1">
+                            <Button variant="ghost" size="icon" onClick={() => openEdit(entry)} aria-label="Edit entry">
+                              <Pencil className="w-4 h-4" />
+                            </Button>
+                            <Button variant="ghost" size="icon" onClick={() => remove(entry)} disabled={deletingId === entry.id} aria-label="Delete entry">
+                              {deletingId === entry.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4 text-accent-red" />}
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
           </div>
-        </div>
-        <Card variant="default">
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead>
-                <tr className="border-b border-border-primary text-left text-sm font-medium text-text-secondary">
-                  <th className="p-4">Date</th>
-                  <th className="p-4">Weight (kg)</th>
-                  <th className="p-4">Body Fat %</th>
-                  <th className="p-4">Chest (cm)</th>
-                  <th className="p-4">Waist (cm)</th>
-                  <th className="p-4">Arms (cm)</th>
-                  <th className="p-4">Thighs (cm)</th>
-                </tr>
-              </thead>
-              <tbody>
-                {measurementHistory.map((entry, index) => (
-                  <tr key={entry.date} className="border-b border-border-primary/50 hover:bg-bg-tertiary/50 transition-colors">
-                    <td className="p-4 font-medium text-text-primary">{formatDate(entry.date)}</td>
-                    <td className="p-4 text-text-secondary">{entry.weight}</td>
-                    <td className="p-4 text-text-secondary">{entry.bodyFat}%</td>
-                    <td className="p-4 text-text-secondary">{entry.chest}</td>
-                    <td className="p-4 text-text-secondary">{entry.waist}</td>
-                    <td className="p-4 text-text-secondary">{entry.arms}</td>
-                    <td className="p-4 text-text-secondary">{entry.thighs}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-      </motion.div>
+        </>
+      )}
 
-      {/* Pending Features */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, delay: 0.4 }}
-        className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
-      >
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, delay: 0.4 }}
-        >
-          <Card variant="hover" className="border-border-secondary/50">
-            <CardHeader>
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-bg-tertiary flex items-center justify-center">
-                  <Trophy className="w-5 h-5 text-text-muted" />
-                </div>
-                <div>
-                  <h3 className="text-lg font-bold text-text-primary">Progress Photos</h3>
-                  <p className="text-sm text-text-muted">Side-by-side comparison slider</p>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="flex items-center justify-between">
-              <span className="text-text-secondary">See Photos tab</span>
-              <Badge variant="green" size="sm">Available</Badge>
-            </CardContent>
-          </Card>
-        </motion.div>
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, delay: 0.45 }}
-        >
-          <Card variant="hover" className="border-border-secondary/50">
-            <CardHeader>
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-bg-tertiary flex items-center justify-center">
-                  <TrendingUp className="w-5 h-5 text-text-muted" />
-                </div>
-                <div>
-                  <h3 className="text-lg font-bold text-text-primary">Advanced Analytics</h3>
-                  <p className="text-sm text-text-muted">Rate of change, projections, correlations</p>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="flex items-center justify-between">
-              <span className="text-text-secondary">Coming in Phase 3</span>
-              <Badge variant="gray" size="sm">Pending</Badge>
-            </CardContent>
-          </Card>
-        </motion.div>
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, delay: 0.5 }}
-        >
-          <Card variant="hover" className="border-border-secondary/50">
-            <CardHeader>
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-bg-tertiary flex items-center justify-center">
-                  <Target className="w-5 h-5 text-text-muted" />
-                </div>
-                <div>
-                  <h3 className="text-lg font-bold text-text-primary">3D Body Model</h3>
-                  <p className="text-sm text-text-muted">Interactive measurement visualization</p>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="flex items-center justify-between">
-              <span className="text-text-secondary">Coming in Phase 3</span>
-              <Badge variant="gray" size="sm">Pending</Badge>
-            </CardContent>
-          </Card>
-        </motion.div>
-      </motion.div>
+      {modal && (
+        <MeasurementModal
+          initial={modal.form}
+          editingId={modal.id}
+          onClose={() => setModal(null)}
+          onSaved={() => { setModal(null); load(); }}
+        />
+      )}
     </div>
   );
 }

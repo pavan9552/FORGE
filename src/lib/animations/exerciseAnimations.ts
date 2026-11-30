@@ -1403,10 +1403,23 @@ export const LEG_PRESS_ANIMATION: ExerciseAnimation = {
   ],
 };
 
+// Barbell curl reuses the curl cues; its motion (with a barbell prop) is
+// defined in exerciseMotion.ts.
+export const BARBELL_CURL_ANIMATION: ExerciseAnimation = {
+  ...BICEPS_CURL_ANIMATION,
+  id: 'barbell-curl',
+  name: 'Barbell Curl',
+  equipment: 'Barbell or EZ Bar',
+};
+
 // ============================================
 // EXERCISE ANIMATION REGISTRY
+// NOTE: the joint keyframes in the definitions above are legacy data. Playback
+// is driven by the key poses in `exerciseMotion.ts`; the metadata here
+// (cues, muscles, mistakes, duration) is still used.
 // ============================================
 export const EXERCISE_ANIMATIONS: Record<string, ExerciseAnimation> = {
+  'barbell-curl': BARBELL_CURL_ANIMATION,
   'squat': SQUAT_ANIMATION,
   'bench-press': BENCH_PRESS_ANIMATION,
   'dumbbell-bench-press': DUMBBELL_BENCH_PRESS_ANIMATION,
@@ -1425,12 +1438,16 @@ export const EXERCISE_ANIMATIONS: Record<string, ExerciseAnimation> = {
 
 // Helper to get animation by exercise name (fuzzy match)
 export function getExerciseAnimation(exerciseName: string): ExerciseAnimation | null {
-  const normalized = exerciseName.toLowerCase().replace(/[^a-z0-9]/g, '-');
+  const normalized = exerciseName
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
 
-  // Direct match
-  if (EXERCISE_ANIMATIONS[normalized]) {
-    return EXERCISE_ANIMATIONS[normalized];
-  }
+  // Direct match (also tolerate plurals: "Lateral Raises", "Hammer Curls")
+  const singular = normalized.replace(/s$/, '');
+  if (EXERCISE_ANIMATIONS[normalized]) return EXERCISE_ANIMATIONS[normalized];
+  if (EXERCISE_ANIMATIONS[singular]) return EXERCISE_ANIMATIONS[singular];
 
   // Fuzzy matches
   const aliases: Record<string, string> = {
@@ -1470,9 +1487,26 @@ export function getExerciseAnimation(exerciseName: string): ExerciseAnimation | 
     'lunge': 'lunges',
     'walking-lunge': 'lunges',
     'leg-press': 'leg-press',
+    'dumbbell-bench-press': 'dumbbell-bench-press',
+    'db-bench-press': 'dumbbell-bench-press',
+    'flat-dumbbell-press': 'dumbbell-bench-press',
+    'barbell-bench-press': 'bench-press',
+    'barbell-back-squat': 'squat',
+    'barbell-overhead-press': 'shoulder-press',
+    'lateral-raise': 'lateral-raise',
+    'dumbbell-curl': 'biceps-curl',
+    'biceps-curl': 'biceps-curl',
+    'barbell-curl': 'barbell-curl',
+    'ez-bar-curl': 'barbell-curl',
+    'tricep-pushdowns': 'triceps-pushdown',
+    'cable-triceps-pushdown': 'triceps-pushdown',
+    'walking-lunges': 'lunges',
+    'dumbbell-lunge': 'lunges',
+    'seated-cable-row': 'seated-cable-row',
+    'dumbbell-lateral-raises': 'lateral-raise',
   };
 
-  const key = aliases[normalized];
+  const key = aliases[normalized] ?? aliases[singular];
   return key ? EXERCISE_ANIMATIONS[key] : null;
 }
 

@@ -1,23 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withProfile } from '@/lib/api-utils';
+import { prisma } from '@/lib/prisma';
 import { analyzeProgression, getAllExerciseProgressions } from '@/lib/services/progression';
+import { ServiceError, validate } from '@/lib/services/workout-routine';
 
 export async function GET(request: NextRequest) {
-  // Force dynamic by accessing request.url
-  request.url;
   return withProfile(request, async (profileId) => {
     try {
       const { searchParams } = new URL(request.url);
       const exerciseId = searchParams.get('exerciseId');
       const all = searchParams.get('all') === 'true';
-      const lookbackSessions = parseInt(searchParams.get('lookback') || '10', 10);
+      const lookbackSessions = validate.queryInt(searchParams.get('lookback'), 'lookback', { min: 1, max: 100, fallback: 10 })!;
 
       if (exerciseId) {
-        const analysis = await analyzeProgression({
-          exerciseId,
-          profileId,
-          lookbackSessions,
+        const exercise = await prisma.exercise.findFirst({
+          where: { id: exerciseId, OR: [{ profileId: null }, { profileId }] },
+          select: { id: true },
         });
+        if (!exercise) {
+          return NextResponse.json({ error: 'Exercise not found' }, { status: 404 });
+        }
+        const analysis = await analyzeProgression({ exerciseId, profileId, lookbackSessions });
         return NextResponse.json(analysis);
       }
 
@@ -30,16 +33,13 @@ export async function GET(request: NextRequest) {
         return NextResponse.json(analyses);
       }
 
-      return NextResponse.json(
-        { error: 'exerciseId or all=true required' },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: 'exerciseId or all=true required' }, { status: 400 });
     } catch (error) {
+      if (error instanceof ServiceError) {
+        return NextResponse.json({ error: error.message }, { status: error.status });
+      }
       console.error('Error fetching progression recommendations:', error);
-      return NextResponse.json(
-        { error: 'Failed to fetch progression recommendations' },
-        { status: 500 }
-      );
+      return NextResponse.json({ error: 'Failed to fetch progression recommendations' }, { status: 500 });
     }
   });
 }

@@ -27,14 +27,20 @@ export const exerciseService = {
     });
   },
 
-  async getById(id: string) {
-    return prisma.exercise.findUnique({
+  /**
+   * Fetch an exercise visible to `profileId` (built-in or owned), including only
+   * that profile's config and personal records. Returns null if not visible.
+   */
+  async getById(id: string, profileId: string) {
+    const exercise = await prisma.exercise.findUnique({
       where: { id },
       include: {
-        exerciseConfigs: true,
-        personalRecords: { orderBy: { date: 'desc' }, take: 5 },
+        exerciseConfigs: { where: { profileId } },
+        personalRecords: { where: { profileId }, orderBy: { date: 'desc' }, take: 5 },
       },
     });
+    if (!exercise || (exercise.profileId !== null && exercise.profileId !== profileId)) return null;
+    return exercise;
   },
 
   async getCategories() {

@@ -4,8 +4,8 @@
   "description": "Premium personal fitness and body transformation application. Local-first, no cloud dependencies.",
   "start_url": "/dashboard",
   "display": "standalone",
-  "background_color": "#0A0A0A",
-  "theme_color": "#0A0A0A",
+  "background_color": "#0b0b0d",
+  "theme_color": "#0b0b0d",
   "orientation": "portrait-primary",
   "icons": [
     {

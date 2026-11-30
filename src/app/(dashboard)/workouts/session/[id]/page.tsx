@@ -1,223 +1,168 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
-import { X, Check, RotateCcw, Dumbbell, Clock, BarChart2, Trophy, Zap, Save, Flag } from 'lucide-react';
+import { useState, useEffect, useCallback, useRef, Suspense } from 'react';
+import { useParams, useRouter } from 'next/navigation';
+import { Dumbbell } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui';
 import { Button } from '@/components/ui';
-import { Badge } from '@/components/ui';
-import { WorkoutSession } from '@/components/workout/WorkoutSession';
+import { WorkoutSession, type SessionData, type PreviousPerformance, type SetPatch } from '@/components/workout/WorkoutSession';
+import { CompletedSessionView, type NewRecord } from '@/components/workout/CompletedSessionView';
 
-export default function WorkoutSessionPage({ params }: { params: Promise<{ id: string }> }) {
-  const [session, setSession] = useState<any>(null);
-  const [previousPerformance, setPreviousPerformance] = useState<any[]>([]);
+async function readJson(res: Response) {
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(data?.error || `Request failed (${res.status})`);
+  return data;
+}
+
+export default function WorkoutSessionPage() {
+  return (
+    <Suspense fallback={<FullPageSpinner />}>
+      <WorkoutSessionContent />
+    </Suspense>
+  );
+}
+
+function FullPageSpinner() {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-bg-primary">
+      <div className="animate-spin rounded-full h-12 w-12 border-4 border-accent-blue border-t-transparent" />
+    </div>
+  );
+}
+
+function WorkoutSessionContent() {
+  const { id } = useParams<{ id: string }>();
+  const router = useRouter();
+  const [session, setSession] = useState<SessionData | null>(null);
+  const [previousPerformance, setPreviousPerformance] = useState<PreviousPerformance[]>([]);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [newRecords, setNewRecords] = useState<NewRecord[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  // All mutations run strictly in order so responses never overwrite newer edits.
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
 
-  useEffect(() => {
-    loadSession();
+  const enqueue = useCallback(<T,>(fn: () => Promise<T>): Promise<T> => {
+    const next = queue.current.then(fn, fn);
+    queue.current = next.catch(() => undefined);
+    return next;
   }, []);
 
-  const loadSession = async () => {
-    const { id } = await params;
+  const loadSession = useCallback(async () => {
     try {
-      const [sessionRes, prevRes] = await Promise.all([
-        fetch(`/api/workout-sessions/${id}`),
-        fetch(`/api/workout-sessions/${id}/previous-performance`),
-      ]);
-      const sessionData = await sessionRes.json();
-      const prevData = await prevRes.json();
-      setSession(sessionData);
-      setPreviousPerformance(prevData);
-    } catch (error) {
-      console.error('Failed to load session:', error);
+      const data = await readJson(await fetch(`/api/workout-sessions/${id}`));
+      setSession(data);
+      setLoadError(null);
+    } catch (e) {
+      setLoadError((e as Error).message);
     } finally {
       setLoading(false);
     }
-  };
+  }, [id]);
 
-  const handleUpdateSet = async (sessionExerciseId: string, setNumber: number, data: any) => {
+  useEffect(() => {
+    loadSession();
+    fetch(`/api/workout-sessions/${id}/previous-performance`)
+      .then(readJson)
+      .then(setPreviousPerformance)
+      .catch((e: Error) => setError(`Couldn't load previous performance: ${e.message}`));
+  }, [id, loadSession]);
+
+  /** PUT an action; on success replace the session with the server's copy. */
+  const runAction = useCallback(async (body: Record<string, unknown>): Promise<(SessionData & { newRecords?: NewRecord[] }) | null> => {
     try {
-      await fetch(`/api/workout-sessions/${session.id}`, {
-        method: 'PATCH',
+      const data = await enqueue(async () => readJson(await fetch(`/api/workout-sessions/${id}`, {
+        method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionExerciseId, setNumber, ...data }),
-      });
-      setSession((prev: any) => ({
+        body: JSON.stringify(body),
+      })));
+      setSession(data);
+      return data;
+    } catch (e) {
+      setError((e as Error).message);
+      return null;
+    }
+  }, [enqueue, id]);
+
+  const handleUpdateSet = useCallback((sessionExerciseId: string, setNumber: number, data: SetPatch) => {
+    // Optimistic: apply locally now, persist in order; on failure show the error and reload truth.
+    setSession(prev => prev && ({
+      ...prev,
+      exercises: prev.exercises.map(ex => ex.id === sessionExerciseId
+        ? { ...ex, sets: ex.sets.map(s => s.setNumber === setNumber ? { ...s, ...data } : s) }
+        : ex),
+    }));
+    enqueue(async () => readJson(await fetch(`/api/workout-sessions/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionExerciseId, setNumber, ...data }),
+    }))).catch((e: Error) => {
+      setError(`Set ${setNumber} was not saved: ${e.message}`);
+      loadSession();
+    });
+  }, [enqueue, id, loadSession]);
+
+  const handleUpdateExerciseNotes = useCallback((sessionExerciseId: string, notes: string) => {
+    enqueue(async () => readJson(await fetch(`/api/workout-sessions/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'updateExerciseNotes', sessionExerciseId, notes }),
+    })))
+      .then((data: SessionData) => setSession(prev => prev && ({
         ...prev,
-        exercises: prev.exercises.map((ex: any) =>
-          ex.id === sessionExerciseId
-            ? { ...ex, sets: ex.sets.map((s: any) => s.setNumber === setNumber ? { ...s, ...data } : s) }
-            : ex
-        ),
+        exercises: prev.exercises.map(ex => ex.id === sessionExerciseId
+          ? { ...ex, notes: data.exercises.find(e => e.id === sessionExerciseId)?.notes ?? notes }
+          : ex),
+      })))
+      .catch((e: Error) => setError(`Exercise notes were not saved: ${e.message}`));
+  }, [enqueue, id]);
+
+  const handleUpdateSessionNotes = useCallback((notes: string) => {
+    enqueue(async () => readJson(await fetch(`/api/workout-sessions/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ notes }),
+    })))
+      .then(() => setSession(prev => prev && ({ ...prev, notes })))
+      .catch((e: Error) => setError(`Session notes were not saved: ${e.message}`));
+  }, [enqueue, id]);
+
+  const handleFinish = async () => {
+    const result = await runAction({ action: 'complete' });
+    if (result) {
+      setNewRecords(result.newRecords ?? []);
+      setEditing(false);
+    }
+  };
+
+  const handleDiscard = async () => {
+    try {
+      await enqueue(async () => readJson(await fetch(`/api/workout-sessions/${id}`, { method: 'DELETE' })));
+      router.push('/workouts');
+    } catch (e) {
+      setError(`Could not discard workout: ${(e as Error).message}`);
+    }
+  };
+
+  const handleRepeat = async () => {
+    setBusy(true);
+    try {
+      const created = await readJson(await fetch('/api/workout-sessions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ repeatSessionId: id }),
       }));
-    } catch (error) {
-      console.error('Failed to update set:', error);
-    }
-  };
-
-  const handleCompleteExercise = async (sessionExerciseId: string) => {
-    try {
-      await fetch(`/api/workout-sessions/${session.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'completeExercise', sessionExerciseId }),
-      });
-      setSession((prev: any) => ({
-        ...prev,
-        exercises: prev.exercises.map((ex: any) =>
-          ex.id === sessionExerciseId ? { ...ex, completed: true } : ex
-        ),
-      }));
-    } catch (error) {
-      console.error('Failed to complete exercise:', error);
-    }
-  };
-
-  const handleCompleteSession = async () => {
-    setSaving(true);
-    try {
-      await fetch(`/api/workout-sessions/${session.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'complete' }),
-      });
-      window.location.href = '/workouts';
-    } catch (error) {
-      console.error('Failed to complete session:', error);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handlePauseSession = async () => {
-    try {
-      await fetch(`/api/workout-sessions/${session.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'pause' }),
-      });
-      setSession((prev: any) => ({ ...prev, status: 'paused' }));
-    } catch (error) {
-      console.error('Failed to pause session:', error);
-    }
-  };
-
-  const handleResumeSession = async () => {
-    try {
-      await fetch(`/api/workout-sessions/${session.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'resume' }),
-      });
-      setSession((prev: any) => ({ ...prev, status: 'active' }));
-    } catch (error) {
-      console.error('Failed to resume session:', error);
-    }
-  };
-
-  const handleAddSet = async (sessionExerciseId: string) => {
-    try {
-      await fetch(`/api/workout-sessions/${session.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'addSet', sessionExerciseId }),
-      });
-      // Reload session to get new set
-      loadSession();
-    } catch (error) {
-      console.error('Failed to add set:', error);
-    }
-  };
-
-  const handleRemoveSet = async (sessionExerciseId: string, setNumber: number) => {
-    try {
-      await fetch(`/api/workout-sessions/${session.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'removeSet', sessionExerciseId, setNumber }),
-      });
-      loadSession();
-    } catch (error) {
-      console.error('Failed to remove set:', error);
-    }
-  };
-
-  const handleAddExercise = async (exerciseId: string) => {
-    try {
-      await fetch(`/api/workout-sessions/${session.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'addExercise', exerciseId }),
-      });
-      loadSession();
-    } catch (error) {
-      console.error('Failed to add exercise:', error);
-    }
-  };
-
-  const handleRemoveExercise = async (exerciseId: string) => {
-    try {
-      await fetch(`/api/workout-sessions/${session.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'removeExercise', exerciseId }),
-      });
-      loadSession();
-    } catch (error) {
-      console.error('Failed to remove exercise:', error);
-    }
-  };
-
-  const handleReorderExercises = async (exerciseOrders: any[]) => {
-    try {
-      await fetch(`/api/workout-sessions/${session.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'reorderExercises', exerciseOrders }),
-      });
-      loadSession();
-    } catch (error) {
-      console.error('Failed to reorder exercises:', error);
-    }
-  };
-
-  const handleUpdateExerciseNotes = async (sessionExerciseId: string, notes: string) => {
-    try {
-      await fetch(`/api/workout-sessions/${session.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'updateExerciseNotes', sessionExerciseId, notes }),
-      });
-    } catch (error) {
-      console.error('Failed to update exercise notes:', error);
-    }
-  };
-
-  const handleUpdateSessionNotes = async (notes: string) => {
-    try {
-      await fetch(`/api/workout-sessions/${session.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ notes }),
-      });
-    } catch (error) {
-      console.error('Failed to update session notes:', error);
-    }
-  };
-
-  const handleEndSession = () => {
-    if (confirm('End this workout session? Progress will be saved.')) {
-      window.location.href = '/workouts';
+      router.push(`/workouts/session/${created.id}`);
+    } catch (e) {
+      setError(`Could not start repeat workout: ${(e as Error).message}`);
+      setBusy(false);
     }
   };
 
   if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-bg-primary">
-        <div className="animate-spin rounded-full h-12 w-12 border-4 border-accent-blue border-t-transparent" />
-      </div>
-    );
+    return <FullPageSpinner />;
   }
 
   if (!session) {
@@ -226,14 +171,41 @@ export default function WorkoutSessionPage({ params }: { params: Promise<{ id: s
         <Card variant="default" className="max-w-md w-full mx-4">
           <CardContent className="py-12 text-center">
             <Dumbbell className="w-12 h-12 text-text-muted mx-auto mb-4" />
-            <h2 className="text-xl font-bold text-text-primary mb-2">Session Not Found</h2>
-            <p className="text-text-secondary mb-4">This workout session could not be loaded.</p>
-            <Button variant="secondary" onClick={() => window.location.href = '/workouts'}>
-              Back to Workouts
-            </Button>
+            <h2 className="text-xl font-bold text-text-primary mb-2">Session could not be loaded</h2>
+            <p className="text-text-secondary mb-4">{loadError ?? 'Unknown error'}</p>
+            <div className="flex justify-center gap-2">
+              <Button variant="secondary" onClick={() => { setLoading(true); loadSession(); }}>Retry</Button>
+              <Button variant="ghost" onClick={() => router.push('/workouts')}>Back to Workouts</Button>
+            </div>
           </CardContent>
         </Card>
       </div>
+    );
+  }
+
+  const isCompleted = session.status === 'completed' || session.completed;
+
+  if (isCompleted && !editing) {
+    return (
+      <CompletedSessionView
+        session={session}
+        newRecords={newRecords}
+        error={error}
+        onDismissError={() => setError(null)}
+        busy={busy}
+        onEdit={() => { setNewRecords(null); setEditing(true); }}
+        onRepeat={handleRepeat}
+        onDelete={async () => {
+          setBusy(true);
+          try {
+            await readJson(await fetch(`/api/workout-sessions/${id}`, { method: 'DELETE' }));
+            router.push('/workouts');
+          } catch (e) {
+            setError(`Could not delete workout: ${(e as Error).message}`);
+            setBusy(false);
+          }
+        }}
+      />
     );
   }
 
@@ -241,19 +213,32 @@ export default function WorkoutSessionPage({ params }: { params: Promise<{ id: s
     <WorkoutSession
       session={session}
       previousPerformance={previousPerformance}
+      mode={isCompleted ? 'edit' : 'live'}
+      error={error}
+      onDismissError={() => setError(null)}
       onUpdateSet={handleUpdateSet}
-      onCompleteExercise={handleCompleteExercise}
-      onCompleteSession={handleCompleteSession}
-      onPauseSession={handlePauseSession}
-      onResumeSession={handleResumeSession}
-      onAddSet={handleAddSet}
-      onRemoveSet={handleRemoveSet}
-      onAddExercise={handleAddExercise}
-      onRemoveExercise={handleRemoveExercise}
-      onReorderExercises={handleReorderExercises}
+      onAddSet={async (sessionExerciseId) => { await runAction({ action: 'addSet', sessionExerciseId }); }}
+      onRemoveSet={async (sessionExerciseId, setNumber) => { await runAction({ action: 'removeSet', sessionExerciseId, setNumber }); }}
+      onAddExercise={async (exerciseId) => !!(await runAction({ action: 'addExercise', exerciseId }))}
+      onSwapExercise={async (sessionExerciseId, exerciseId) => !!(await runAction({ action: 'swapExercise', sessionExerciseId, exerciseId }))}
+      onRemoveExercise={async (sessionExerciseId) => { await runAction({ action: 'removeExercise', sessionExerciseId }); }}
+      onReorderExercises={async (orderedIds) => { await runAction({ action: 'reorderExercises', orderedIds }); }}
+      onCompleteExercise={async (sessionExerciseId, completed) => { await runAction({ action: 'completeExercise', sessionExerciseId, completed }); }}
       onUpdateExerciseNotes={handleUpdateExerciseNotes}
       onUpdateSessionNotes={handleUpdateSessionNotes}
-      onEndSession={handleEndSession}
+      onPause={async () => { await runAction({ action: 'pause' }); }}
+      onResume={async () => { await runAction({ action: 'resume' }); }}
+      onFinish={handleFinish}
+      onDiscard={handleDiscard}
+      onExit={() => {
+        if (isCompleted) {
+          // Back to the read-only summary with fresh totals once pending saves land.
+          enqueue(async () => undefined).then(() => loadSession());
+          setEditing(false);
+        } else {
+          router.push('/workouts');
+        }
+      }}
     />
   );
 }

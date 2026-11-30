@@ -1,67 +1,67 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { withProfile, DEFAULT_PROFILE_ID } from '@/lib/api-utils';
-import { workoutRoutineService } from '@/lib/services';
-import { prisma } from '@/lib/prisma';
+import { withProfile } from '@/lib/api-utils';
+import { workoutRoutineService, ServiceError, validate, ROUTINE_TYPES, type RoutineInput } from '@/lib/services/workout-routine';
 
-export async function GET(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+type Params = { params: Promise<{ id: string }> };
+
+function errorResponse(error: unknown) {
+  if (error instanceof ServiceError) {
+    return NextResponse.json({ error: error.message }, { status: error.status });
+  }
+  throw error;
+}
+
+async function getOwnedRoutine(id: string, profileId: string) {
+  const routine = await workoutRoutineService.getById(id);
+  if (!routine || routine.profileId !== profileId) return null;
+  return routine;
+}
+
+export async function GET(request: NextRequest, { params }: Params) {
   return withProfile(request, async (profileId) => {
     const { id } = await params;
-    const routine = await workoutRoutineService.getById(id);
-    if (!routine || routine.profileId !== profileId) {
+    const routine = await getOwnedRoutine(id, profileId);
+    if (!routine) {
       return NextResponse.json({ error: 'Routine not found' }, { status: 404 });
     }
     return NextResponse.json(routine);
   });
 }
 
-export async function PUT(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+/** Update name/description/type/isTemplate and optionally replace the exercise list (order = array order). */
+export async function PUT(request: NextRequest, { params }: Params) {
   return withProfile(request, async (profileId) => {
     const { id } = await params;
-    const routine = await workoutRoutineService.getById(id);
-    if (!routine || routine.profileId !== profileId) {
-      return NextResponse.json({ error: 'Routine not found' }, { status: 404 });
-    }
-
     try {
-      const body = await request.json();
-      const { exercises, ...routineData } = body;
+      const routine = await getOwnedRoutine(id, profileId);
+      if (!routine) {
+        return NextResponse.json({ error: 'Routine not found' }, { status: 404 });
+      }
 
-      const updated = await workoutRoutineService.update(id, {
-        ...routineData,
-        exercises: exercises?.map((ex: any) => ({
-          id: ex.id,
-          exerciseId: ex.exerciseId,
-          order: ex.order,
-          sets: ex.sets,
-          reps: ex.reps,
-          restTime: ex.restTime,
-          rpe: ex.rpe,
-          notes: ex.notes,
-        })),
-      });
+      const body = await validate.json(request);
+      const data: RoutineInput = {};
+      if (body.name !== undefined) data.name = validate.reqString(body.name, 'Name', 120);
+      const description = validate.optString(body.description, 'Description', 2000);
+      if (description !== undefined) data.description = description;
+      if (body.type !== undefined) data.type = validate.oneOf(body.type, 'type', ROUTINE_TYPES);
+      const isTemplate = validate.optBool(body.isTemplate, 'isTemplate');
+      if (isTemplate !== undefined) data.isTemplate = isTemplate;
+      const exercises = validate.routineExercises(body.exercises);
+      if (exercises !== undefined) data.exercises = exercises;
 
+      const updated = await workoutRoutineService.update(id, profileId, data);
       return NextResponse.json(updated);
     } catch (error) {
-      console.error('Error updating routine:', error);
-      return NextResponse.json({ error: 'Failed to update routine' }, { status: 500 });
+      return errorResponse(error);
     }
   });
 }
 
-export async function DELETE(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function DELETE(request: NextRequest, { params }: Params) {
   return withProfile(request, async (profileId) => {
     const { id } = await params;
-    const routine = await workoutRoutineService.getById(id);
-    if (!routine || routine.profileId !== profileId) {
+    const routine = await getOwnedRoutine(id, profileId);
+    if (!routine) {
       return NextResponse.json({ error: 'Routine not found' }, { status: 404 });
     }
 
@@ -70,26 +70,22 @@ export async function DELETE(
   });
 }
 
-export async function POST(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+/** Duplicate: { name? } */
+export async function POST(request: NextRequest, { params }: Params) {
   return withProfile(request, async (profileId) => {
     const { id } = await params;
-    const routine = await workoutRoutineService.getById(id);
-    if (!routine || routine.profileId !== profileId) {
-      return NextResponse.json({ error: 'Routine not found' }, { status: 404 });
-    }
-
     try {
-      const body = await request.json();
-      const { name } = body;
+      const routine = await getOwnedRoutine(id, profileId);
+      if (!routine) {
+        return NextResponse.json({ error: 'Routine not found' }, { status: 404 });
+      }
+      const body = await validate.json(request).catch(() => ({} as Record<string, unknown>));
+      const name = body.name === undefined ? `${routine.name} (Copy)` : validate.reqString(body.name, 'Name', 120);
 
-      const duplicated = await workoutRoutineService.duplicate(id, profileId, name ?? `${routine.name} (Copy)`);
+      const duplicated = await workoutRoutineService.duplicate(id, profileId, name);
       return NextResponse.json(duplicated, { status: 201 });
     } catch (error) {
-      console.error('Error duplicating routine:', error);
-      return NextResponse.json({ error: 'Failed to duplicate routine' }, { status: 500 });
+      return errorResponse(error);
     }
   });
 }

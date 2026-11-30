@@ -1,50 +1,35 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withProfile } from '@/lib/api-utils';
-import { settingsService } from '@/lib/services';
-import { prisma } from '@/lib/prisma';
+import { settingsService, validatePreferencesPatch } from '@/lib/services/settings';
 
+/**
+ * App preferences for the ACTIVE profile: { units, notifications, appearance }.
+ * Profile attributes and targets are NOT stored here — use PUT /api/profiles/[id].
+ */
 export async function GET(request: NextRequest) {
   return withProfile(request, async (profileId) => {
-    const settings = await settingsService.get(profileId);
-    return NextResponse.json(settings);
+    return NextResponse.json(await settingsService.getPreferences(profileId));
   });
 }
 
+/** PUT { units?: {...}, notifications?: {...}, appearance?: {...} } — partial, merged server-side. */
 export async function PUT(request: NextRequest) {
   return withProfile(request, async (profileId) => {
+    let body: unknown;
     try {
-      const body = await request.json();
-
-      // Build update data with proper JSON stringification for special fields
-      const updateData: any = {};
-
-      // Copy over regular fields
-      const regularFields = ['theme', 'units', 'language', 'notifications', 'autoBackup', 'backupFrequency', 'dataRetention', 'targetCalories', 'targetProtein', 'targetCarbs', 'targetFat', 'targetFiber'];
-      for (const field of regularFields) {
-        if (body[field] !== undefined) {
-          updateData[field] = body[field];
-        }
-      }
-
-      // Handle JSON fields
-      if (body.profile) {
-        updateData.profile = JSON.stringify(body.profile);
-      }
-      if (body.unitsPrefs) {
-        updateData.unitsPrefs = JSON.stringify(body.unitsPrefs);
-      }
-      if (body.notificationPrefs) {
-        updateData.notificationPrefs = JSON.stringify(body.notificationPrefs);
-      }
-      if (body.appearance) {
-        updateData.appearance = JSON.stringify(body.appearance);
-      }
-
-      const settings = await settingsService.upsert(profileId, updateData);
-      return NextResponse.json(settings);
-    } catch (error) {
-      console.error('Error updating settings:', error);
-      return NextResponse.json({ error: 'Failed to update settings' }, { status: 500 });
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
     }
+    const { patch, errors } = validatePreferencesPatch(body);
+    if (errors.length) return NextResponse.json({ error: errors.join('; '), errors }, { status: 400 });
+    return NextResponse.json(await settingsService.updatePreferences(profileId, patch));
+  });
+}
+
+/** DELETE — reset the active profile's app preferences to defaults (logged data is untouched). */
+export async function DELETE(request: NextRequest) {
+  return withProfile(request, async (profileId) => {
+    return NextResponse.json(await settingsService.resetPreferences(profileId));
   });
 }

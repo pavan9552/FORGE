@@ -45,59 +45,70 @@ export const recordService = {
     return prisma.personalRecord.delete({ where: { id } });
   },
 
-  async checkAndUpdatePR(profileId: string, workoutId: string, exerciseId: string, sets: Array<{
+  /**
+   * Compare a set list against stored bests and create PersonalRecord rows for
+   * any new max weight / max reps / max single-set volume. Zero values are
+   * ignored (e.g. bodyweight sets do not create a 0 kg "max weight" record).
+   * `workoutId` references the legacy Workout table; pass null for sessions.
+   */
+  async checkAndUpdatePR(profileId: string, workoutId: string | null, exerciseId: string, sets: Array<{
     weight: number;
     reps: number;
     rpe?: number;
-  }>) {
+  }>, options?: { date?: Date; notes?: string; excludeSessionId?: string }) {
+    if (sets.length === 0) return [];
     const exercise = await prisma.exercise.findUnique({ where: { id: exerciseId } });
     if (!exercise) return [];
 
+    // Bests already achieved in earlier completed sessions, so a first PR check
+    // does not label a lighter lift as a record when no PR rows exist yet.
+    const history = await prisma.workoutSet.findMany({
+      where: {
+        completed: true,
+        isWarmup: false,
+        sessionExercise: {
+          exerciseId,
+          session: {
+            profileId,
+            OR: [{ completed: true }, { status: 'completed' }],
+            ...(options?.excludeSessionId ? { id: { not: options.excludeSessionId } } : {}),
+          },
+        },
+      },
+      select: { weight: true, reps: true },
+    });
+    const historical: Record<string, number> = {
+      max_weight: history.reduce((m, h) => Math.max(m, h.weight), 0),
+      max_reps: history.reduce((m, h) => Math.max(m, h.reps), 0),
+      max_volume: history.reduce((m, h) => Math.max(m, h.weight * h.reps), 0),
+    };
+
     const newRecords: Array<{ type: string; value: number; unit: string }> = [];
+    const candidates: Array<{ type: string; value: number; unit: string }> = [
+      { type: 'max_weight', value: Math.max(...sets.map(s => s.weight)), unit: 'kg' },
+      { type: 'max_reps', value: Math.max(...sets.map(s => s.reps)), unit: 'reps' },
+      { type: 'max_volume', value: Math.max(...sets.map(s => s.weight * s.reps)), unit: 'kg_total' },
+    ];
 
-    // Max weight
-    const maxWeight = Math.max(...sets.map(s => s.weight));
-    const currentMaxWeight = await this.getBestByType(profileId, exerciseId, 'max_weight');
-    if (!currentMaxWeight || maxWeight > currentMaxWeight.value) {
-      await this.create(profileId, {
-        profileId,
-        exerciseId,
-        type: 'max_weight',
-        value: maxWeight,
-        unit: 'kg',
-        workoutId,
-      });
-      newRecords.push({ type: 'max_weight', value: maxWeight, unit: 'kg' });
-    }
-
-    // Max reps (at any weight)
-    const maxReps = Math.max(...sets.map(s => s.reps));
-    const currentMaxReps = await this.getBestByType(profileId, exerciseId, 'max_reps');
-    if (!currentMaxReps || maxReps > currentMaxReps.value) {
-      await this.create(profileId, {
-        profileId,
-        exerciseId,
-        type: 'max_reps',
-        value: maxReps,
-        unit: 'reps',
-        workoutId,
-      });
-      newRecords.push({ type: 'max_reps', value: maxReps, unit: 'reps' });
-    }
-
-    // Max volume (single set)
-    const maxVolume = Math.max(...sets.map(s => s.weight * s.reps));
-    const currentMaxVolume = await this.getBestByType(profileId, exerciseId, 'max_volume');
-    if (!currentMaxVolume || maxVolume > currentMaxVolume.value) {
-      await this.create(profileId, {
-        profileId,
-        exerciseId,
-        type: 'max_volume',
-        value: maxVolume,
-        unit: 'kg_total',
-        workoutId,
-      });
-      newRecords.push({ type: 'max_volume', value: maxVolume, unit: 'kg_total' });
+    for (const candidate of candidates) {
+      if (!Number.isFinite(candidate.value) || candidate.value <= 0) continue;
+      const current = await this.getBestByType(profileId, exerciseId, candidate.type);
+      const baseline = Math.max(current?.value ?? 0, historical[candidate.type] ?? 0);
+      if (candidate.value > baseline) {
+        await prisma.personalRecord.create({
+          data: {
+            profileId,
+            exerciseId,
+            type: candidate.type,
+            value: candidate.value,
+            unit: candidate.unit,
+            workoutId,
+            ...(options?.date ? { date: options.date } : {}),
+            notes: options?.notes ?? null,
+          },
+        });
+        newRecords.push(candidate);
+      }
     }
 
     return newRecords;

@@ -2,62 +2,42 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withProfile } from '@/lib/api-utils';
 import { scannerService } from '@/lib/services/scanner';
 
+/**
+ * POST /api/scanner/equipment
+ *  - JSON { query }  -> search the static equipment reference list (not detection)
+ *  - multipart image -> image recognition; no model is installed, so this always
+ *                       reports that recognition is unavailable.
+ */
 export async function POST(request: NextRequest) {
-  return withProfile(request, async (profileId) => {
+  return withProfile(request, async () => {
     try {
-      const formData = await request.formData();
-      const file = formData.get('image') as File;
-      const manualQuery = formData.get('query') as string;
+      const contentType = request.headers.get('content-type') ?? '';
 
-      if (!file && !manualQuery) {
-        return NextResponse.json(
-          { error: 'No image or query provided' },
-          { status: 400 }
-        );
-      }
-
-      // If manual query provided, search database
-      if (manualQuery && !file) {
-        const results = await scannerService.searchEquipmentDatabase(manualQuery);
-        return NextResponse.json({
-          success: true,
-          data: results,
-          fallbackUsed: true,
-          modelUsed: 'database-search',
-        });
-      }
-
-      // If file provided, try to scan
-      if (file) {
-        const bytes = await file.arrayBuffer();
-        const base64 = Buffer.from(bytes).toString('base64');
-        const imageData = `data:${file.type};base64,${base64}`;
-
-        const result = await scannerService.scanEquipment(imageData);
-
-        // If fallback used and we have a manual query, also search database
-        if (result.fallbackUsed && manualQuery) {
-          const dbResults = await scannerService.searchEquipmentDatabase(manualQuery);
-          return NextResponse.json({
-            ...result,
-            data: dbResults,
-            fallbackUsed: true,
-          });
+      if (contentType.includes('multipart/form-data')) {
+        const formData = await request.formData();
+        const file = formData.get('image');
+        if (!(file instanceof File)) {
+          return NextResponse.json({ success: false, error: 'No image provided' }, { status: 400 });
         }
-
-        return NextResponse.json(result);
+        const result = await scannerService.scanEquipment(file);
+        return NextResponse.json({ ...result, success: result.data !== undefined && result.data.length > 0 });
       }
 
-      return NextResponse.json({
-        success: false,
-        error: 'Invalid request',
-      });
+      let body: Record<string, unknown>;
+      try {
+        body = await request.json();
+      } catch {
+        return NextResponse.json({ success: false, error: 'Request body must be JSON { query }' }, { status: 400 });
+      }
+      const query = typeof body?.query === 'string' ? body.query.trim() : '';
+      if (!query) return NextResponse.json({ success: false, error: 'Provide a query' }, { status: 400 });
+      if (query.length > 100) return NextResponse.json({ success: false, error: 'Query is too long' }, { status: 400 });
+
+      const data = await scannerService.searchEquipmentDatabase(query);
+      return NextResponse.json({ success: true, data, source: 'static-reference-list' });
     } catch (error) {
       console.error('Equipment scanner error:', error);
-      return NextResponse.json(
-        { error: 'Failed to process equipment scan' },
-        { status: 500 }
-      );
+      return NextResponse.json({ success: false, error: 'Failed to search equipment' }, { status: 500 });
     }
   });
 }

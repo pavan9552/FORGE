@@ -2,6 +2,23 @@ import { Metadata } from 'next';
 import { PlateCalculator } from '@/components/calculators/PlateCalculator';
 import { OneRMEstimator } from '@/components/calculators/OneRMEstimator';
 import { Dumbbell, Calculator, Target, BarChart2 } from 'lucide-react';
+import {
+  calculatePlates,
+  STANDARD_PLATES_KG,
+  STANDARD_PLATES_LBS,
+  BARBELL_WEIGHT_KG,
+  BARBELL_WEIGHT_LBS,
+} from '@/lib/utils/calculators';
+
+/** Builds a reference line from the same plate algorithm the calculator uses (never hardcoded). */
+function plateCombo(target: number, unit: 'kg' | 'lbs'): string {
+  const bar = unit === 'kg' ? BARBELL_WEIGHT_KG : BARBELL_WEIGHT_LBS;
+  const plates = unit === 'kg' ? STANDARD_PLATES_KG : STANDARD_PLATES_LBS;
+  const r = calculatePlates(target, bar, plates);
+  const parts = r.platesPerSide.map((pl) => `${pl.count * 2}×${pl.weight}${unit}`);
+  const exact = r.difference === 0 ? '' : ` (loads ${r.actualWeight}${unit})`;
+  return `${target}${unit} = ${bar}${unit} bar${parts.length ? ' + ' + parts.join(' + ') : ''}${exact}`;
+}
 
 export const metadata: Metadata = {
   title: 'Calculators - FORGE',
@@ -81,23 +98,11 @@ export default function CalculatorsPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <QuickReferenceCard
               title="Common Plate Combos (kg)"
-              items={[
-                '60kg = 20kg bar + 2×10kg + 2×5kg',
-                '80kg = 20kg bar + 2×15kg + 2×10kg + 2×5kg',
-                '100kg = 20kg bar + 2×20kg + 2×15kg + 2×10kg + 2×5kg',
-                '120kg = 20kg bar + 2×25kg + 2×20kg + 2×10kg',
-                '140kg = 20kg bar + 2×25kg + 2×20kg + 2×15kg + 2×10kg',
-              ]}
+              items={[60, 80, 100, 120, 140].map((w) => plateCombo(w, 'kg'))}
             />
             <QuickReferenceCard
               title="Common Plate Combos (lbs)"
-              items={[
-                '135lbs = 45lbs bar + 2×45lbs',
-                '185lbs = 45lbs bar + 2×45lbs + 2×25lbs',
-                '225lbs = 45lbs bar + 2×45lbs + 2×35lbs + 2×10lbs',
-                '275lbs = 45lbs bar + 2×45lbs + 2×35lbs + 2×25lbs + 2×10lbs',
-                '315lbs = 45lbs bar + 3×45lbs + 2×35lbs + 2×25lbs',
-              ]}
+              items={[135, 185, 225, 275, 315].map((w) => plateCombo(w, 'lbs'))}
             />
             <QuickReferenceCard
               title="RPE Quick Guide"

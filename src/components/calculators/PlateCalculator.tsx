@@ -14,6 +14,10 @@ export function PlateCalculator({ defaultWeight = 100, defaultUnit = 'kg' }: Pla
   const [targetWeight, setTargetWeight] = useState(defaultWeight);
   const [unit, setUnit] = useState<'kg' | 'lbs'>(defaultUnit);
   const [barbellWeight, setBarbellWeight] = useState(unit === 'kg' ? BARBELL_WEIGHT_KG : BARBELL_WEIGHT_LBS);
+  // Text drafts so users can type freely (e.g. "150"); values are validated on blur.
+  const [targetText, setTargetText] = useState(String(defaultWeight));
+  const [barText, setBarText] = useState(String(unit === 'kg' ? BARBELL_WEIGHT_KG : BARBELL_WEIGHT_LBS));
+  const [inputError, setInputError] = useState<string | null>(null);
   const [customPlates, setCustomPlates] = useState<string>('');
 
   const availablePlates = useMemo(() => {
@@ -22,8 +26,6 @@ export function PlateCalculator({ defaultWeight = 100, defaultUnit = 'kg' }: Pla
     }
     return unit === 'kg' ? STANDARD_PLATES_KG : STANDARD_PLATES_LBS;
   }, [customPlates, unit]);
-
-  const defaultBarbell = unit === 'kg' ? BARBELL_WEIGHT_KG : BARBELL_WEIGHT_LBS;
 
   const result = useMemo(() => {
     if (targetWeight <= barbellWeight) {
@@ -34,15 +36,56 @@ export function PlateCalculator({ defaultWeight = 100, defaultUnit = 'kg' }: Pla
 
   const handleWeightChange = (delta: number) => {
     const step = unit === 'kg' ? 2.5 : 5;
-    setTargetWeight(Math.max(barbellWeight, targetWeight + delta * step));
+    const next = Math.max(barbellWeight, targetWeight + delta * step);
+    setTargetWeight(next);
+    setTargetText(String(next));
   };
 
   const handleUnitChange = (newUnit: 'kg' | 'lbs') => {
+    if (newUnit === unit) return;
     setUnit(newUnit);
     // Convert target weight
-    const converted = newUnit === 'kg' ? targetWeight / 2.20462 : targetWeight * 2.20462;
-    setTargetWeight(Math.round(converted * 2) / 2);
-    setBarbellWeight(newUnit === 'kg' ? BARBELL_WEIGHT_KG : BARBELL_WEIGHT_LBS);
+    const converted = Math.round((newUnit === 'kg' ? targetWeight / 2.20462 : targetWeight * 2.20462) * 2) / 2;
+    const bar = newUnit === 'kg' ? BARBELL_WEIGHT_KG : BARBELL_WEIGHT_LBS;
+    setTargetWeight(Math.max(bar, converted));
+    setTargetText(String(Math.max(bar, converted)));
+    setBarbellWeight(bar);
+    setBarText(String(bar));
+    setInputError(null);
+  };
+
+  const commitTarget = () => {
+    const n = parseFloat(targetText);
+    if (!Number.isFinite(n) || n <= 0) {
+      setInputError('Enter a target weight greater than 0');
+      setTargetText(String(targetWeight));
+      return;
+    }
+    if (n < barbellWeight) {
+      setInputError(`Target is below the bar weight — using ${barbellWeight}${unit}`);
+      setTargetWeight(barbellWeight);
+      setTargetText(String(barbellWeight));
+      return;
+    }
+    setInputError(null);
+    setTargetWeight(n);
+    setTargetText(String(n));
+  };
+
+  const commitBar = () => {
+    const n = parseFloat(barText);
+    if (!Number.isFinite(n) || n <= 0) {
+      setInputError('Bar weight must be greater than 0');
+      setBarText(String(barbellWeight));
+      return;
+    }
+    setInputError(null);
+    setBarbellWeight(n);
+    setBarText(String(n));
+    if (targetWeight < n) {
+      setTargetWeight(n);
+      setTargetText(String(n));
+    }
   };
 
   return (
@@ -88,8 +131,10 @@ export function PlateCalculator({ defaultWeight = 100, defaultUnit = 'kg' }: Pla
           </button>
           <input
             type="number"
-            value={targetWeight}
-            onChange={e => setTargetWeight(Math.max(barbellWeight, parseFloat(e.target.value) || barbellWeight))}
+            value={targetText}
+            onChange={e => setTargetText(e.target.value)}
+            onBlur={commitTarget}
+            onKeyDown={e => { if (e.key === 'Enter') commitTarget(); }}
             min={barbellWeight}
             step={unit === 'kg' ? 2.5 : 5}
             className="flex-1 px-4 py-3 bg-slate-800 border border-slate-700 rounded-lg text-white text-xl font-mono text-center focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
@@ -114,12 +159,15 @@ export function PlateCalculator({ defaultWeight = 100, defaultUnit = 'kg' }: Pla
         </label>
         <input
           type="number"
-          value={barbellWeight}
-          onChange={e => setBarbellWeight(parseFloat(e.target.value) || defaultBarbell)}
-          min={0}
+          value={barText}
+          onChange={e => setBarText(e.target.value)}
+          onBlur={commitBar}
+          onKeyDown={e => { if (e.key === 'Enter') commitBar(); }}
+          min={0.5}
           step={unit === 'kg' ? 0.5 : 1}
           className="w-full px-4 py-2 bg-slate-800 border border-slate-700 rounded-lg text-white focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
         />
+        {inputError && <p className="text-xs text-amber-400 mt-1" role="alert">{inputError}</p>}
       </div>
 
       {/* Custom Plates */}

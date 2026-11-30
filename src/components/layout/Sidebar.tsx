@@ -1,134 +1,85 @@
 'use client';
 
-import { usePathname } from 'next/navigation';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { Dumbbell } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import {
-  Home,
-  Dumbbell,
-  Utensils,
-  TrendingUp,
-  Camera,
-  Settings,
-  Menu,
-  X,
-  Activity,
-  Heart,
-  Brain,
-  Moon,
-  Zap,
-  Search,
-  MessageSquare,
-  Users,
-  Calculator,
-  Video,
-} from 'lucide-react';
-import { useState, Suspense } from 'react';
 import { ProfileSelector } from '@/components/profile/ProfileSelector';
+import { NAV_SECTIONS, SETTINGS_ITEM, activeHref, type NavItem } from './navigation';
 
-const navigation = [
-  { name: 'Dashboard', href: '/dashboard', icon: Home },
-  { name: 'Nutrition', href: '/nutrition', icon: Utensils },
-  { name: 'Workouts', href: '/workouts', icon: Dumbbell },
-  { name: 'Exercises', href: '/exercises', icon: Activity },
-  { name: 'Video Generator', href: '/exercises/video', icon: Video },
-  { name: 'Cardio', href: '/cardio', icon: Heart },
-  { name: 'Progress', href: '/progress', icon: TrendingUp },
-  { name: 'Lifestyle', href: '/lifestyle', icon: Moon },
-  { name: 'Coach', href: '/coach', icon: Brain },
-  { name: 'Chat', href: '/chat', icon: MessageSquare },
-  { name: 'Scanner', href: '/scanner', icon: Search },
-  { name: 'Calculators', href: '/tools/calculators', icon: Calculator },
-  { name: 'Settings', href: '/settings', icon: Settings },
-];
-
-function ProfileSelectorWrapper() {
+function NavLink({ item, active, compact }: { item: NavItem; active: boolean; compact: boolean }) {
+  const Icon = item.icon;
   return (
-    <Suspense fallback={
-      <div className="p-4 border-t border-border-primary">
-        <div className="flex items-center gap-3 px-3 py-2 bg-slate-800/50 rounded-lg border border-slate-700 animate-pulse">
-          <div className="w-8 h-8 rounded-full bg-slate-700"></div>
-          <div className="flex-1">
-            <div className="h-4 w-24 bg-slate-700 rounded"></div>
-            <div className="h-3 w-16 bg-slate-700 rounded mt-1"></div>
-          </div>
-        </div>
-      </div>
-    }>
-      <ProfileSelector onProfileSwitch={(profileId) => {
-        window.location.reload();
-      }} />
-    </Suspense>
+    <Link
+      href={item.href}
+      aria-current={active ? 'page' : undefined}
+      title={compact ? item.name : undefined}
+      className={cn(
+        'group flex h-9 items-center gap-3 rounded-lg text-[14px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-green/50',
+        compact ? 'w-10 justify-center' : 'px-2.5',
+        active ? 'bg-white/[0.07] text-text-primary' : 'text-text-secondary hover:bg-white/[0.04] hover:text-text-primary',
+      )}
+    >
+      <Icon className={cn('h-[18px] w-[18px] shrink-0', active ? 'text-accent-green' : 'text-text-muted group-hover:text-text-secondary')} aria-hidden />
+      {!compact && <span className="truncate">{item.name}</span>}
+    </Link>
   );
 }
 
+/**
+ * Desktop navigation.
+ *  - ≥1024px: full 240px sidebar with grouped sections.
+ *  - 768–1023px: 72px icon rail.
+ *  - <768px: hidden (BottomNav + "More" sheet take over).
+ */
 export function Sidebar() {
   const pathname = usePathname();
-  const [isCollapsed, setIsCollapsed] = useState(false);
+  const current = activeHref(pathname);
+
+  const renderNav = (compact: boolean) => (
+    <nav className={cn('flex-1 overflow-y-auto overflow-x-hidden', compact ? 'flex flex-col items-center gap-1 py-3' : 'space-y-5 px-3 py-4')} aria-label="Main navigation">
+      {NAV_SECTIONS.map((section, i) => (
+        <div key={section.label ?? i} className={cn(compact && 'flex flex-col items-center gap-1', compact && i > 0 && 'mt-2 border-t border-white/[0.06] pt-3')}>
+          {!compact && section.label && <p className="mb-1.5 px-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-text-muted">{section.label}</p>}
+          <div className={cn(compact ? 'flex flex-col items-center gap-1' : 'space-y-0.5')}>
+            {section.items.map((item) => (
+              <NavLink key={item.href} item={item} active={current === item.href} compact={compact} />
+            ))}
+          </div>
+        </div>
+      ))}
+    </nav>
+  );
+
+  const brand = (compact: boolean) => (
+    <Link href="/dashboard" className={cn('flex h-14 shrink-0 items-center gap-2.5 focus:outline-none', compact ? 'justify-center' : 'px-5')} aria-label="FORGE home">
+      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent-green text-text-inverse">
+        <Dumbbell className="h-4 w-4" />
+      </span>
+      {!compact && <span className="text-[17px] font-semibold tracking-tight text-text-primary">FORGE</span>}
+    </Link>
+  );
 
   return (
-    <aside
-      className={cn(
-        'fixed left-0 top-0 z-40 h-screen bg-bg-secondary border-r border-border-primary transition-all duration-300 flex flex-col',
-        isCollapsed ? 'w-20' : 'w-72'
-      )}
-    >
-      <div className="flex h-16 items-center justify-between px-4 border-b border-border-primary">
-        {!isCollapsed && (
-          <Link href="/dashboard" className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-accent-green flex items-center justify-center">
-              <Dumbbell className="w-5 h-5 text-text-inverse" />
-            </div>
-            <span className="font-bold text-xl text-text-primary">FORGE</span>
-          </Link>
-        )}
-        <button
-          onClick={() => setIsCollapsed(!isCollapsed)}
-          className="p-2 rounded-lg text-text-secondary hover:text-text-primary hover:bg-bg-tertiary transition-colors"
-          aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-        >
-          {isCollapsed ? <Menu className="w-5 h-5" /> : <X className="w-5 h-5" />}
-        </button>
-      </div>
+    <>
+      {/* Full sidebar (lg+) */}
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col border-r border-border-primary bg-bg-secondary lg:flex">
+        {brand(false)}
+        {renderNav(false)}
+        <div className="space-y-1 border-t border-border-primary p-3">
+          <NavLink item={SETTINGS_ITEM} active={current === SETTINGS_ITEM.href} compact={false} />
+          <ProfileSelector onProfileSwitch={() => window.location.reload()} />
+        </div>
+      </aside>
 
-      <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto" aria-label="Main navigation">
-        {navigation.map((item) => {
-          const isActive = pathname === item.href || pathname.startsWith(item.href + '/');
-          const Icon = item.icon;
-
-          return (
-            <Link
-              key={item.name}
-              href={item.href}
-              className={cn(
-                'flex items-center gap-3 px-3 py-3 rounded-xl transition-all duration-200',
-                isActive
-                  ? 'bg-accent-green-bg border border-accent-green-border text-accent-green'
-                  : 'text-text-secondary hover:text-text-primary hover:bg-bg-tertiary',
-                isCollapsed && 'justify-center'
-              )}
-              aria-current={isActive ? 'page' : undefined}
-              title={isCollapsed ? item.name : undefined}
-            >
-              <Icon className="w-5 h-5 flex-shrink-0" aria-hidden="true" />
-              {!isCollapsed && <span className="font-medium">{item.name}</span>}
-            </Link>
-          );
-        })}
-      </nav>
-
-      <div className="p-4 border-t border-border-primary">
-        {!isCollapsed && (
-          <ProfileSelectorWrapper />
-        )}
-        {isCollapsed && (
-          <div className="flex items-center justify-center">
-            <button className="p-2 rounded-lg text-text-secondary hover:text-text-primary hover:bg-bg-tertiary transition-colors" title="Profiles">
-              <Users className="w-5 h-5" />
-            </button>
-          </div>
-        )}
-      </div>
-    </aside>
+      {/* Icon rail (md–lg) */}
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-[72px] flex-col items-center border-r border-border-primary bg-bg-secondary md:flex lg:hidden">
+        {brand(true)}
+        {renderNav(true)}
+        <div className="flex flex-col items-center gap-1 border-t border-border-primary py-3">
+          <NavLink item={SETTINGS_ITEM} active={current === SETTINGS_ITEM.href} compact />
+        </div>
+      </aside>
+    </>
   );
 }

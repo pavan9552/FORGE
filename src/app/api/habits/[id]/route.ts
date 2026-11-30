@@ -1,12 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withProfile } from '@/lib/api-utils';
-import { lifestyleService } from '@/lib/services';
 import { prisma } from '@/lib/prisma';
+import { lifestyleService, lifestyleGuard, readLifestyleJson, parseHabitInput } from '@/lib/services/lifestyle';
 
-export async function GET(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+type Ctx = { params: Promise<{ id: string }> };
+
+async function isOwned(id: string, profileId: string) {
+  const habit = await prisma.habit.findUnique({ where: { id }, select: { profileId: true } });
+  return !!habit && habit.profileId === profileId;
+}
+
+export async function GET(request: NextRequest, { params }: Ctx) {
   return withProfile(request, async (profileId) => {
     const { id } = await params;
     const habit = await lifestyleService.getHabitById(id);
@@ -17,30 +21,23 @@ export async function GET(
   });
 }
 
-export async function PUT(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  return withProfile(request, async (profileId) => {
+/** Partial update; returns the habit including recent `completions`. */
+export async function PUT(request: NextRequest, { params }: Ctx) {
+  return withProfile(request, (profileId) => lifestyleGuard(async () => {
     const { id } = await params;
-    const body = await request.json();
-    const habit = await prisma.habit.findUnique({ where: { id } });
-    if (!habit || habit.profileId !== profileId) {
+    if (!(await isOwned(id, profileId))) {
       return NextResponse.json({ error: 'Habit not found' }, { status: 404 });
     }
-    const updated = await lifestyleService.updateHabit(id, body);
+    const data = parseHabitInput(await readLifestyleJson(request), true);
+    const updated = await lifestyleService.updateHabit(id, data);
     return NextResponse.json(updated);
-  });
+  }));
 }
 
-export async function DELETE(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function DELETE(request: NextRequest, { params }: Ctx) {
   return withProfile(request, async (profileId) => {
     const { id } = await params;
-    const habit = await prisma.habit.findUnique({ where: { id } });
-    if (!habit || habit.profileId !== profileId) {
+    if (!(await isOwned(id, profileId))) {
       return NextResponse.json({ error: 'Habit not found' }, { status: 404 });
     }
     await lifestyleService.deleteHabit(id);

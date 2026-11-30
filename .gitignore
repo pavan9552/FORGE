@@ -39,3 +39,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# FORGE local runtime data (local AI config)
+/data/
+/public/uploads/

@@ -1,13 +1,16 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
-import { Dumbbell, Plus, Search, Filter, ChevronDown, Zap, Target, BarChart2, ChevronRight, ArrowUpDown, Star, StarOff } from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui';
+import { Dumbbell, Plus, Search, Filter, ChevronDown, Target, BarChart2, ArrowUpDown, Star, StarOff, AlertCircle } from 'lucide-react';
+import { Card, CardContent } from '@/components/ui';
 import { Button } from '@/components/ui';
 import { Badge } from '@/components/ui';
 import { Input } from '@/components/ui';
 import { cn } from '@/lib/utils';
+import { ExerciseFormModal } from '@/components/workout/ExerciseFormModal';
 
 interface Exercise {
   id: string;
@@ -33,112 +36,143 @@ interface Exercise {
   }>;
 }
 
-const categories = ['All', 'Chest', 'Back', 'Legs', 'Shoulders', 'Arms', 'Core', 'Cardio'];
+// DB categories are lowercase.
+const categories = ['all', 'chest', 'back', 'legs', 'shoulders', 'arms', 'core', 'cardio'];
+const label = (c: string) => (c === 'all' ? 'All' : c.charAt(0).toUpperCase() + c.slice(1));
 
 const categoryColors: Record<string, string> = {
-  Chest: 'red',
-  Back: 'blue',
-  Legs: 'green',
-  Shoulders: 'orange',
-  Arms: 'purple',
-  Core: 'orange',
-  Cardio: 'blue',
-};
-
-const muscleGroupMap: Record<string, string[]> = {
-  Chest: ['Chest', 'Triceps', 'Front Delts'],
-  Back: ['Lats', 'Rhomboids', 'Rear Delts', 'Biceps'],
-  Legs: ['Quads', 'Glutes', 'Hamstrings', 'Core'],
-  Shoulders: ['Front Delts', 'Side Delts', 'Rear Delts', 'Traps'],
-  Arms: ['Biceps', 'Triceps', 'Forearms'],
-  Core: ['Abs', 'Obliques', 'Lower Back'],
-  Cardio: ['Legs', 'Heart'],
+  chest: 'red',
+  back: 'blue',
+  legs: 'green',
+  shoulders: 'orange',
+  arms: 'purple',
+  core: 'orange',
+  cardio: 'blue',
 };
 
 function getMuscles(category: string, muscleGroup: string): string[] {
   try {
-    return JSON.parse(muscleGroup);
+    const parsed = JSON.parse(muscleGroup);
+    return Array.isArray(parsed) ? parsed.map(String) : [String(parsed)];
   } catch {
-    return muscleGroupMap[category] || [category];
+    return muscleGroup ? muscleGroup.split(',').map(m => m.trim()).filter(Boolean) : [category];
   }
 }
 
+async function readJson(res: Response) {
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(data?.error || `Request failed (${res.status})`);
+  return data;
+}
+
 export default function ExercisesPage() {
+  const router = useRouter();
   const [exercises, setExercises] = useState<Exercise[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('All');
+  const [selectedCategory, setSelectedCategory] = useState('all');
   const [sortBy, setSortBy] = useState<'name' | 'category' | 'popularity'>('name');
   const [showFilters, setShowFilters] = useState(false);
-  const [favorites, setFavorites] = useState<Set<string>>(new Set());
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
+  const [showCreate, setShowCreate] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
 
-  useEffect(() => {
-    fetchExercises();
-  }, []);
-
-  const fetchExercises = async () => {
+  const fetchExercises = useCallback(async () => {
     try {
-      const res = await fetch('/api/exercises');
-      if (res.ok) {
-        const data = await res.json();
-        setExercises(data);
-      }
-    } catch (error) {
-      console.error('Failed to fetch exercises:', error);
+      setExercises(await readJson(await fetch('/api/exercises')));
+      setError(null);
+    } catch (e) {
+      setError(`Could not load exercises: ${(e as Error).message}`);
     } finally {
       setIsLoading(false);
     }
+  }, []);
+
+  useEffect(() => {
+    fetchExercises();
+  }, [fetchExercises]);
+
+  const isFavorite = (ex: Exercise) => !!ex.exerciseConfigs?.[0]?.isFavorite;
+
+  const toggleFavorite = async (exercise: Exercise) => {
+    const currentlyFavorite = isFavorite(exercise);
+    setBusyId(exercise.id);
+    try {
+      const res = currentlyFavorite
+        ? await fetch(`/api/exercise-configs/favorite?exerciseId=${encodeURIComponent(exercise.id)}`, { method: 'DELETE' })
+        : await fetch('/api/exercise-configs/favorite', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ exerciseId: exercise.id }),
+          });
+      await readJson(res);
+      setExercises(prev => prev.map(ex => ex.id !== exercise.id ? ex : {
+        ...ex,
+        exerciseConfigs: ex.exerciseConfigs?.length
+          ? [{ ...ex.exerciseConfigs[0], isFavorite: !currentlyFavorite }]
+          : [{ isFavorite: !currentlyFavorite, defaultSets: 3, defaultReps: '8-12', defaultRest: 90, defaultRPE: 8, defaultWeight: null }],
+      }));
+    } catch (e) {
+      setError(`Could not update favorite: ${(e as Error).message}`);
+    } finally {
+      setBusyId(null);
+    }
   };
 
-  const toggleFavorite = async (exerciseId: string, currentlyFavorite: boolean) => {
+  /** Append to the in-progress workout, or start a new one containing this exercise. */
+  const addToWorkout = async (exercise: Exercise) => {
+    setBusyId(exercise.id);
     try {
-      const res = await fetch('/api/food-favorites', {
-        method: currentlyFavorite ? 'DELETE' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ exerciseId }),
-      });
-      if (res.ok) {
-        setFavorites(prev => {
-          const next = new Set(prev);
-          if (currentlyFavorite) next.delete(exerciseId);
-          else next.add(exerciseId);
-          return next;
-        });
+      const active = await readJson(await fetch('/api/workout-sessions?status=active,paused&limit=1'));
+      let sessionId: string;
+      if (active.length > 0) {
+        sessionId = active[0].id;
+        await readJson(await fetch(`/api/workout-sessions/${sessionId}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'addExercise', exerciseId: exercise.id }),
+        }));
+      } else {
+        const created = await readJson(await fetch('/api/workout-sessions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: 'Custom Workout', exercises: [{ exerciseId: exercise.id }] }),
+        }));
+        sessionId = created.id;
       }
-    } catch (error) {
-      console.error('Failed to toggle favorite:', error);
+      router.push(`/workouts/session/${sessionId}`);
+    } catch (e) {
+      setError(`Could not add ${exercise.name} to a workout: ${(e as Error).message}`);
+      setBusyId(null);
     }
   };
 
   const filteredExercises = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return exercises
       .filter(ex => {
-        if (selectedCategory !== 'All' && ex.category !== selectedCategory) return false;
-        if (searchQuery && !ex.name.toLowerCase().includes(searchQuery.toLowerCase())) return false;
+        if (selectedCategory !== 'all' && ex.category.toLowerCase() !== selectedCategory) return false;
+        if (onlyFavorites && !isFavorite(ex)) return false;
+        if (q && !ex.name.toLowerCase().includes(q)) return false;
         return true;
       })
       .sort((a, b) => {
         if (sortBy === 'name') return a.name.localeCompare(b.name);
-        if (sortBy === 'category') return a.category.localeCompare(b.category);
-        if (sortBy === 'popularity') {
-          const aCount = (a._count?.workoutSessionExercises || 0) + (a._count?.workoutRoutineExercises || 0);
-          const bCount = (b._count?.workoutSessionExercises || 0) + (b._count?.workoutRoutineExercises || 0);
-          return bCount - aCount;
-        }
-        return 0;
+        if (sortBy === 'category') return a.category.localeCompare(b.category) || a.name.localeCompare(b.name);
+        const aCount = (a._count?.workoutSessionExercises || 0) + (a._count?.workoutRoutineExercises || 0);
+        const bCount = (b._count?.workoutSessionExercises || 0) + (b._count?.workoutRoutineExercises || 0);
+        return bCount - aCount;
       });
-  }, [exercises, searchQuery, selectedCategory, sortBy]);
+  }, [exercises, searchQuery, selectedCategory, sortBy, onlyFavorites]);
 
   const stats = useMemo(() => {
-    const total = exercises.length;
-    const chest = exercises.filter(e => e.category === 'Chest').length;
-    const back = exercises.filter(e => e.category === 'Back').length;
-    const legs = exercises.filter(e => e.category === 'Legs').length;
+    const count = (c: string) => exercises.filter(e => e.category.toLowerCase() === c).length;
     return [
-      { label: 'Total Exercises', value: total.toString(), icon: Dumbbell, color: 'green' },
-      { label: 'Chest', value: chest.toString(), icon: Target, color: 'red' },
-      { label: 'Back', value: back.toString(), icon: Target, color: 'blue' },
-      { label: 'Legs', value: legs.toString(), icon: Target, color: 'green' },
+      { label: 'Total Exercises', value: exercises.length.toString(), icon: Dumbbell, color: 'green' },
+      { label: 'Chest', value: count('chest').toString(), icon: Target, color: 'red' },
+      { label: 'Back', value: count('back').toString(), icon: Target, color: 'blue' },
+      { label: 'Legs', value: count('legs').toString(), icon: Target, color: 'green' },
     ];
   }, [exercises]);
 
@@ -149,10 +183,10 @@ export default function ExercisesPage() {
           <div className="h-8 bg-bg-tertiary rounded w-1/4"></div>
           <div className="h-10 bg-bg-tertiary rounded w-1/2"></div>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            {[1,2,3,4].map(i => <div key={i} className="h-24 bg-bg-tertiary rounded-xl"></div>)}
+            {[1, 2, 3, 4].map(i => <div key={i} className="h-24 bg-bg-tertiary rounded-xl"></div>)}
           </div>
           <div className="space-y-3">
-            {[1,2,3,4,5].map(i => <div key={i} className="h-20 bg-bg-tertiary rounded-xl"></div>)}
+            {[1, 2, 3, 4, 5].map(i => <div key={i} className="h-20 bg-bg-tertiary rounded-xl"></div>)}
           </div>
         </div>
       </div>
@@ -172,21 +206,22 @@ export default function ExercisesPage() {
           <h1 className="text-3xl md:text-4xl font-bold text-text-primary">Exercises</h1>
           <p className="mt-1 text-text-secondary">Browse and manage your exercise library</p>
         </div>
-        <div className="flex items-center gap-3">
-          <Button variant="secondary" size="lg">
-            <Plus className="w-5 h-5" />
-            <span>Add Exercise</span>
-          </Button>
-        </div>
+        <Button variant="secondary" size="lg" onClick={() => setShowCreate(true)}>
+          <Plus className="w-5 h-5" />
+          <span>Add Exercise</span>
+        </Button>
       </motion.div>
 
+      {error && (
+        <div role="alert" className="flex items-start gap-2 p-3 rounded-xl border border-accent-red/40 bg-accent-red-bg/20 text-sm text-accent-red">
+          <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+          <span className="flex-1">{error}</span>
+          <button className="underline" onClick={() => setError(null)}>Dismiss</button>
+        </div>
+      )}
+
       {/* Category Filter */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, delay: 0.1 }}
-        className="flex gap-2 overflow-x-auto pb-2 -mx-4 px-4"
-      >
+      <div className="flex gap-2 overflow-x-auto pb-2 -mx-4 px-4">
         {categories.map((category) => (
           <Button
             key={category}
@@ -195,18 +230,13 @@ export default function ExercisesPage() {
             className="whitespace-nowrap"
             onClick={() => setSelectedCategory(category)}
           >
-            {category}
+            {label(category)}
           </Button>
         ))}
-      </motion.div>
+      </div>
 
       {/* Search and Filters */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, delay: 0.2 }}
-        className="flex flex-col sm:flex-row gap-4"
-      >
+      <div className="flex flex-col sm:flex-row gap-4">
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-text-muted" />
           <Input
@@ -216,26 +246,15 @@ export default function ExercisesPage() {
             onChange={(e) => setSearchQuery(e.target.value)}
           />
         </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => setShowFilters(!showFilters)}
-          >
-            <Filter className="w-4 h-4 mr-1" />
-            Filters
-            <ChevronDown className={cn('w-4 h-4 ml-1 transition-transform', showFilters && 'rotate-180')} />
-          </Button>
-        </div>
-      </motion.div>
+        <Button variant="secondary" size="sm" onClick={() => setShowFilters(!showFilters)}>
+          <Filter className="w-4 h-4 mr-1" />
+          Filters
+          <ChevronDown className={cn('w-4 h-4 ml-1 transition-transform', showFilters && 'rotate-180')} />
+        </Button>
+      </div>
 
-      {/* Advanced Filters */}
       {showFilters && (
-        <motion.div
-          initial={{ opacity: 0, height: 0 }}
-          animate={{ opacity: 1, height: 'auto' }}
-          className="flex flex-wrap gap-3 p-4 bg-bg-tertiary/50 rounded-xl border border-border-secondary/50"
-        >
+        <div className="flex flex-wrap items-center gap-3 p-4 bg-bg-tertiary/50 rounded-xl border border-border-secondary/50">
           <div className="flex items-center gap-2">
             <span className="text-sm font-medium text-text-secondary">Sort by:</span>
             <select
@@ -248,53 +267,46 @@ export default function ExercisesPage() {
               <option value="popularity">Most Used</option>
             </select>
           </div>
+          <label className="flex items-center gap-2 text-sm text-text-secondary cursor-pointer">
+            <input type="checkbox" checked={onlyFavorites} onChange={(e) => setOnlyFavorites(e.target.checked)} />
+            Favorites only
+          </label>
           <Button
             variant="ghost"
             size="sm"
             onClick={() => {
               setSearchQuery('');
-              setSelectedCategory('All');
+              setSelectedCategory('all');
               setSortBy('name');
+              setOnlyFavorites(false);
             }}
           >
             Clear Filters
           </Button>
-        </motion.div>
+        </div>
       )}
 
       {/* Stats */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, delay: 0.2 }}
-        className="grid grid-cols-2 lg:grid-cols-4 gap-4"
-      >
-        {stats.map((stat, index) => (
-          <motion.div key={stat.label} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, delay: 0.2 + index * 0.05 }}>
-            <Card variant="hover">
-              <CardContent className="p-5">
-                <div className="flex items-start justify-between">
-                  <div>
-                    <p className="text-sm font-medium text-text-secondary">{stat.label}</p>
-                    <p className="mt-1 text-2xl font-bold text-text-primary">{stat.value}</p>
-                  </div>
-                  <div className="w-12 h-12 rounded-xl flex items-center justify-center" style={{ backgroundColor: `var(--color-accent-${stat.color}-bg)` }}>
-                    <stat.icon className="w-6 h-6" style={{ color: `var(--color-accent-${stat.color})` }} />
-                  </div>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        {stats.map((stat) => (
+          <Card key={stat.label} variant="hover">
+            <CardContent className="p-5">
+              <div className="flex items-start justify-between">
+                <div>
+                  <p className="text-sm font-medium text-text-secondary">{stat.label}</p>
+                  <p className="mt-1 text-2xl font-bold text-text-primary">{stat.value}</p>
                 </div>
-              </CardContent>
-            </Card>
-          </motion.div>
+                <div className="w-12 h-12 rounded-xl flex items-center justify-center" style={{ backgroundColor: `var(--color-accent-${stat.color}-bg)` }}>
+                  <stat.icon className="w-6 h-6" style={{ color: `var(--color-accent-${stat.color})` }} />
+                </div>
+              </div>
+            </CardContent>
+          </Card>
         ))}
-      </motion.div>
+      </div>
 
       {/* Exercise List */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, delay: 0.3 }}
-        className="space-y-3"
-      >
+      <div className="space-y-3">
         {filteredExercises.length === 0 ? (
           <Card className="py-12 text-center">
             <Dumbbell className="w-12 h-12 mx-auto text-text-muted mb-4" />
@@ -302,159 +314,98 @@ export default function ExercisesPage() {
             <p className="mt-2 text-text-secondary">Try adjusting your search or filters</p>
           </Card>
         ) : (
-          filteredExercises.map((exercise, index) => {
+          filteredExercises.map((exercise) => {
             const muscles = getMuscles(exercise.category, exercise.muscleGroup);
             const config = exercise.exerciseConfigs?.[0];
-            const isFavorite = favorites.has(exercise.id) || !!config?.isFavorite;
+            const favorite = isFavorite(exercise);
             const usageCount = (exercise._count?.workoutSessionExercises || 0) + (exercise._count?.workoutRoutineExercises || 0);
+            const color = categoryColors[exercise.category.toLowerCase()] ?? 'blue';
 
             return (
-              <motion.div
-                key={exercise.id}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.3, delay: 0.3 + index * 0.02 }}
-              >
-                <Card variant="hover" className="p-0 overflow-hidden">
-                  <div className="flex flex-col md:flex-row p-4 md:p-5 gap-4">
-                    <div className={cn(
-                      'w-14 h-14 rounded-xl flex items-center justify-center flex-shrink-0',
-                      `bg-accent-${categoryColors[exercise.category]}-bg`
-                    )}>
-                      <Dumbbell className={cn('w-7 h-7', `text-accent-${categoryColors[exercise.category]}`)} />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <h3 className="font-bold text-text-primary">{exercise.name}</h3>
-                            {exercise.isCustom && <Badge variant="purple" size="xs">Custom</Badge>}
-                            {usageCount > 0 && (
-                              <Badge variant="gray" size="xs">
-                                <ArrowUpDown className="w-3 h-3 mr-1" />
-                                {usageCount}
-                              </Badge>
-                            )}
-                          </div>
-                          <p className="mt-1 text-sm text-text-secondary">
-                            {exercise.category} • {exercise.equipment || 'N/A'}
-                            {config && ` • ${config.defaultSets} sets × ${config.defaultReps}`}
-                          </p>
-                          <div className="mt-2 flex flex-wrap gap-1.5">
-                            {muscles.map((m) => (
-                              <Badge key={m} variant="gray" size="xs">{m}</Badge>
-                            ))}
-                          </div>
+              <Card key={exercise.id} variant="hover" className="p-0 overflow-hidden">
+                <div className="flex flex-col md:flex-row p-4 md:p-5 gap-4">
+                  <Link href={`/exercises/${exercise.id}`} className={cn('w-14 h-14 rounded-xl flex items-center justify-center flex-shrink-0', `bg-accent-${color}-bg`)}>
+                    <Dumbbell className={cn('w-7 h-7', `text-accent-${color}`)} />
+                  </Link>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-start justify-between gap-3">
+                      <Link href={`/exercises/${exercise.id}`} className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="font-bold text-text-primary hover:underline">{exercise.name}</h3>
+                          {exercise.isCustom && <Badge variant="purple" size="xs">Custom</Badge>}
+                          {usageCount > 0 && (
+                            <Badge variant="gray" size="xs">
+                              <ArrowUpDown className="w-3 h-3 mr-1" />
+                              Used {usageCount}×
+                            </Badge>
+                          )}
                         </div>
-                        <div className="flex items-center gap-2">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="hidden md:flex"
-                            onClick={() => toggleFavorite(exercise.id, isFavorite)}
-                          >
-                            {isFavorite ? (
-                              <Star className="w-4 h-4 fill-current text-accent-yellow" />
-                            ) : (
-                              <StarOff className="w-4 h-4 text-text-muted" />
-                            )}
-                          </Button>
-                          <Button variant="ghost" size="sm" className="hidden md:flex">
-                            <BarChart2 className="w-4 h-4 mr-1" />
-                            History
-                          </Button>
-                          <Button variant="secondary" size="sm">
-                            <Plus className="w-4 h-4 mr-1" />
-                            Add to Workout
-                          </Button>
+                        <p className="mt-1 text-sm text-text-secondary capitalize">
+                          {exercise.category} • {exercise.equipment || 'bodyweight'}
+                          {config && <span className="normal-case">{` • ${config.defaultSets} sets × ${config.defaultReps}`}</span>}
+                        </p>
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {muscles.map((m) => (
+                            <Badge key={m} variant="gray" size="xs">{m}</Badge>
+                          ))}
                         </div>
+                      </Link>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={busyId === exercise.id}
+                          onClick={() => toggleFavorite(exercise)}
+                          aria-label={favorite ? 'Remove from favorites' : 'Add to favorites'}
+                        >
+                          {favorite ? (
+                            <Star className="w-4 h-4 fill-current text-accent-yellow" />
+                          ) : (
+                            <StarOff className="w-4 h-4 text-text-muted" />
+                          )}
+                        </Button>
+                        <Button variant="ghost" size="sm" className="hidden md:flex" onClick={() => router.push(`/exercises/${exercise.id}?tab=history`)}>
+                          <BarChart2 className="w-4 h-4 mr-1" />
+                          History
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={busyId === exercise.id}
+                          onClick={() => addToWorkout(exercise)}
+                          title="Adds to your in-progress workout, or starts a new one"
+                        >
+                          <Plus className="w-4 h-4 mr-1" />
+                          {busyId === exercise.id ? 'Adding…' : 'Add to Workout'}
+                        </Button>
                       </div>
                     </div>
                   </div>
-                </Card>
-              </motion.div>
+                </div>
+              </Card>
             );
           })
         )}
-      </motion.div>
+      </div>
 
-      {/* Feature Cards */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, delay: 0.4 }}
-        className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
-      >
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, delay: 0.4 }}
-        >
-          <Card variant="hover" className="border-border-secondary/50">
-            <CardHeader>
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-bg-tertiary flex items-center justify-center">
-                  <Zap className="w-5 h-5 text-text-muted" />
-                </div>
-                <div>
-                  <h3 className="text-lg font-bold text-text-primary">Exercise History</h3>
-                  <p className="text-sm text-text-muted">Track sets, reps, weight over time</p>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="flex items-center justify-between">
-              <span className="text-text-secondary">Coming Soon</span>
-              <Badge variant="gray" size="sm">Pending</Badge>
-            </CardContent>
-          </Card>
-        </motion.div>
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, delay: 0.45 }}
-        >
-          <Card variant="hover" className="border-border-secondary/50">
-            <CardHeader>
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-bg-tertiary flex items-center justify-center">
-                  <Target className="w-5 h-5 text-text-muted" />
-                </div>
-                <div>
-                  <h3 className="text-lg font-bold text-text-primary">PR Tracker</h3>
-                  <p className="text-sm text-text-muted">Personal records per exercise</p>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="flex items-center justify-between">
-              <span className="text-text-secondary">Coming Soon</span>
-              <Badge variant="gray" size="sm">Pending</Badge>
-            </CardContent>
-          </Card>
-        </motion.div>
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, delay: 0.5 }}
-        >
-          <Card variant="hover" className="border-border-secondary/50">
-            <CardHeader>
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-bg-tertiary flex items-center justify-center">
-                  <BarChart2 className="w-5 h-5 text-text-muted" />
-                </div>
-                <div>
-                  <h3 className="text-lg font-bold text-text-primary">Volume Analytics</h3>
-                  <p className="text-sm text-text-muted">Weekly/monthly volume per muscle group</p>
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="flex items-center justify-between">
-              <span className="text-text-secondary">Coming Soon</span>
-              <Badge variant="gray" size="sm">Pending</Badge>
-            </CardContent>
-          </Card>
-        </motion.div>
-      </motion.div>
+      {showCreate && (
+        <ExerciseFormModal
+          title="Add Custom Exercise"
+          submitLabel="Create Exercise"
+          initial={{ category: selectedCategory !== 'all' ? selectedCategory : 'chest' }}
+          onClose={() => setShowCreate(false)}
+          onSubmit={async (values) => {
+            const created = await readJson(await fetch('/api/exercises', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(values),
+            }));
+            setShowCreate(false);
+            await fetchExercises();
+            router.push(`/exercises/${created.id}`);
+          }}
+        />
+      )}
     </div>
   );
 }

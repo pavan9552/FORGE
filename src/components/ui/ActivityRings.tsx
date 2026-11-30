@@ -12,7 +12,8 @@ interface ActivityRingProps {
 }
 
 export function ActivityRing({ value, target, color, label, size = 120, showValue = true }: ActivityRingProps) {
-  const percentage = Math.min((value / target) * 100, 100);
+  // Guard against missing/zero targets (no target set → empty ring, not NaN).
+  const percentage = target > 0 && Number.isFinite(value) ? Math.max(0, Math.min((value / target) * 100, 100)) : 0;
   const strokeWidth = 10;
   const radius = 40; // Relative to viewBox 100
   const circumference = 2 * Math.PI * radius;

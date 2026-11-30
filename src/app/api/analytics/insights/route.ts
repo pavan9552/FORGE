@@ -1,51 +1,36 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withProfile } from '@/lib/api-utils';
-import { analyticsService } from '@/lib/services/analytics';
+import { analyticsService, type Insight } from '@/lib/services/analytics';
+import { parseRangeParams } from '../_params';
 
 export async function GET(request: NextRequest) {
-  // Force dynamic by accessing request.url
-  request.url;
   return withProfile(request, async (profileId) => {
-    try {
-      const { searchParams } = new URL(request.url);
-      const range = (searchParams.get('range') as '7d' | '30d' | '90d' | '6m' | '1y' | 'custom') || '30d';
-      const customStart = searchParams.get('start') ? new Date(searchParams.get('start')!) : undefined;
-      const customEnd = searchParams.get('end') ? new Date(searchParams.get('end')!) : undefined;
+    const parsed = parseRangeParams(new URL(request.url).searchParams, '30d');
+    if (parsed instanceof NextResponse) return parsed;
 
-      const period = analyticsService.getDateRange(range, customStart, customEnd);
+    // Both generators run over the SAME selected range; they overlap (e.g. weight trend),
+    // so merge and de-duplicate by type + label.
+    const [periodReport, longReport] = await Promise.all([
+      analyticsService.generateWeeklyReport(profileId, parsed.range, parsed.start, parsed.end),
+      analyticsService.generateMonthlyReport(profileId, parsed.range, parsed.start, parsed.end),
+    ]);
 
-      // Generate both weekly and monthly reports to get comprehensive insights
-      const [weekly, monthly] = await Promise.all([
-        analyticsService.generateWeeklyReport(profileId, range, customStart, customEnd),
-        analyticsService.generateMonthlyReport(profileId, range, customStart, customEnd),
-      ]);
-
-      const allInsights = [...weekly.insights, ...monthly.insights];
-
-      // Categorize insights
-      const facts = allInsights.filter(i => i.type === 'fact');
-      const trends = allInsights.filter(i => i.type === 'trend');
-      const estimates = allInsights.filter(i => i.type === 'estimate');
-      const recommendations = allInsights.filter(i => i.type === 'recommendation');
-
-      // Sort recommendations by priority
-      const priorityOrder = { high: 0, medium: 1, low: 2 };
-      recommendations.sort((a, b) => priorityOrder[a.priority] - priorityOrder[b.priority]);
-
-      return NextResponse.json({
-        period,
-        facts,
-        trends,
-        estimates,
-        recommendations,
-        all: allInsights,
-      });
-    } catch (error) {
-      console.error('Error generating insights:', error);
-      return NextResponse.json(
-        { error: 'Failed to generate insights' },
-        { status: 500 }
-      );
+    const seen = new Set<string>();
+    const all: Insight[] = [];
+    for (const insight of [...periodReport.insights, ...longReport.insights]) {
+      const key = `${insight.type}:${insight.label.toLowerCase()}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      all.push(insight);
     }
+
+    const facts = all.filter((i) => i.type === 'fact');
+    const trends = all.filter((i) => i.type === 'trend');
+    const estimates = all.filter((i) => i.type === 'estimate');
+    const recommendations = all.filter((i) => i.type === 'recommendation');
+    const priorityOrder = { high: 0, medium: 1, low: 2 } as const;
+    recommendations.sort((a, b) => priorityOrder[a.priority] - priorityOrder[b.priority]);
+
+    return NextResponse.json({ period: periodReport.period, facts, trends, estimates, recommendations, all });
   });
 }

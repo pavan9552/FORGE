@@ -1,62 +1,132 @@
 import { prisma } from '@/lib/prisma';
 import type { Prisma } from '@prisma/client';
+import { parseDateKey, startOfLocalDay, addDays } from '@/lib/dates';
 
-const MET_VALUES: Record<string, number> = {
-  walking: 3.5,
-  running: 8.0,
-  treadmill: 7.0,
-  incline_walking: 5.5,
-  cycling: 7.5,
-  stationary_cycling: 6.0,
-  stair_climber: 9.0,
-  elliptical: 5.5,
-  rowing: 7.0,
-  swimming: 8.0,
-  hiit: 10.0,
-  custom: 5.0,
-};
+export const CARDIO_TYPES = [
+  'walking', 'running', 'treadmill', 'incline_walking', 'cycling', 'stationary_cycling',
+  'stair_climber', 'elliptical', 'rowing', 'swimming', 'hiit', 'custom',
+] as const;
 
-function estimateCalories(
-  type: string,
-  durationMinutes: number,
-  weightKg: number,
-  speedKmh?: number,
-  incline?: number,
-  resistance?: number
-): number {
-  let met = MET_VALUES[type] || MET_VALUES.custom;
+import { MET_VALUES, getMet, estimateCalories } from '@/app/(dashboard)/cardio/met';
 
-  // Adjust MET based on speed for running/cycling
-  if (speedKmh && (type === 'running' || type === 'cycling' || type === 'stationary_cycling')) {
-    if (type === 'running') {
-      met = Math.max(6.0, speedKmh * 1.2);
-    } else if (type === 'cycling' || type === 'stationary_cycling') {
-      met = Math.max(4.0, speedKmh * 0.8);
-    }
+export { MET_VALUES, getMet, estimateCalories };
+
+/** Pace in min/km. Prefers actual duration/distance; falls back to speed. */
+export function estimatePace(speedKmh?: number | null, durationSec?: number | null, distanceKm?: number | null): number | null {
+  if (durationSec && durationSec > 0 && distanceKm && distanceKm > 0) {
+    return Math.round(((durationSec / 60) / distanceKm) * 100) / 100;
   }
-
-  // Adjust for incline (treadmill)
-  if (incline && type === 'incline_walking') {
-    met += incline * 0.5;
+  if (speedKmh && speedKmh > 0) {
+    return Math.round((60 / speedKmh) * 100) / 100;
   }
-
-  // Adjust for resistance
-  if (resistance && (type === 'stationary_cycling' || type === 'elliptical' || type === 'stair_climber' || type === 'rowing')) {
-    met += resistance * 0.3;
-  }
-
-  // Calories = MET × weight(kg) × time(hours)
-  return Math.round(met * weightKg * (durationMinutes / 60));
+  return null;
 }
 
-function estimatePace(speedKmh?: number, durationSec?: number, distanceKm?: number): number | undefined {
-  if (speedKmh && speedKmh > 0) {
-    return 60 / speedKmh; // min/km
+export class CardioValidationError extends Error {}
+
+const NUM_FIELDS: Record<string, { range: [number, number]; int?: boolean }> = {
+  duration: { range: [1, 24 * 3600], int: true },
+  distance: { range: [0, 1000] },
+  speed: { range: [0, 100] },
+  incline: { range: [-10, 40] },
+  resistance: { range: [0, 50], int: true },
+  calories: { range: [0, 10000], int: true },
+  avgHeartRate: { range: [30, 250], int: true },
+  maxHeartRate: { range: [30, 250], int: true },
+  minHeartRate: { range: [30, 250], int: true },
+};
+
+export interface CardioInput {
+  type?: string;
+  name?: string | null;
+  date?: Date;
+  duration?: number;
+  distance?: number | null;
+  speed?: number | null;
+  incline?: number | null;
+  resistance?: number | null;
+  calories?: number | null;
+  avgHeartRate?: number | null;
+  maxHeartRate?: number | null;
+  minHeartRate?: number | null;
+  notes?: string | null;
+  completed?: boolean;
+}
+
+/** Whitelist + validate a request body. `partial` allows omitted fields (for updates). */
+export function parseCardioInput(body: unknown, partial: boolean): CardioInput {
+  if (!body || typeof body !== 'object') throw new CardioValidationError('Invalid request body');
+  const b = body as Record<string, unknown>;
+  const out: CardioInput = {};
+
+  if (b.type !== undefined) {
+    if (typeof b.type !== 'string' || !(CARDIO_TYPES as readonly string[]).includes(b.type)) {
+      throw new CardioValidationError(`type must be one of: ${CARDIO_TYPES.join(', ')}`);
+    }
+    out.type = b.type;
+  } else if (!partial) {
+    throw new CardioValidationError('type is required');
   }
-  if (durationSec && distanceKm && distanceKm > 0) {
-    return (durationSec / 60) / distanceKm; // min/km
+
+  for (const key of ['name', 'notes'] as const) {
+    if (b[key] === undefined) continue;
+    if (b[key] === null || b[key] === '') { out[key] = null; continue; }
+    if (typeof b[key] !== 'string') throw new CardioValidationError(`${key} must be a string`);
+    out[key] = (b[key] as string).trim().slice(0, key === 'name' ? 100 : 2000);
   }
-  return undefined;
+
+  if (b.date !== undefined) {
+    const d = parseDateKey(b.date);
+    if (!d) throw new CardioValidationError('date is invalid');
+    out.date = d;
+  }
+
+  const nums = out as Record<string, unknown>;
+  for (const [key, spec] of Object.entries(NUM_FIELDS)) {
+    const raw = b[key];
+    if (raw === undefined) continue;
+    if (raw === null || raw === '') {
+      if (key === 'duration') throw new CardioValidationError('duration is required');
+      nums[key] = null;
+      continue;
+    }
+    const n = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : NaN;
+    if (!Number.isFinite(n) || n < spec.range[0] || n > spec.range[1]) {
+      throw new CardioValidationError(`${key} must be a number between ${spec.range[0]} and ${spec.range[1]}`);
+    }
+    nums[key] = spec.int ? Math.round(n) : n;
+  }
+  if (!partial && out.duration === undefined) throw new CardioValidationError('duration (seconds) is required');
+
+  if (b.completed !== undefined) {
+    if (typeof b.completed !== 'boolean') throw new CardioValidationError('completed must be a boolean');
+    out.completed = b.completed;
+  }
+
+  return out;
+}
+
+/** Pace and calorie estimate derived from the (merged) session values. */
+function derive(
+  s: { type: string; duration: number; distance?: number | null; speed?: number | null; incline?: number | null; resistance?: number | null },
+  userWeight?: number | null
+) {
+  // Average speed for MET adjustment: user speed, else distance / time.
+  const avgSpeed = s.speed && s.speed > 0
+    ? s.speed
+    : s.distance && s.distance > 0 && s.duration > 0
+      ? s.distance / (s.duration / 3600)
+      : null;
+  const pace = estimatePace(s.speed, s.duration, s.distance);
+  const estimatedCalories = userWeight && userWeight > 0
+    ? estimateCalories(s.type, s.duration / 60, userWeight, avgSpeed, s.incline, s.resistance)
+    : null;
+  return { pace, avgPace: pace, estimatedCalories };
+}
+
+/** Calories to report: the user-entered value wins over the estimate. */
+export function sessionCalories(s: { calories: number | null; estimatedCalories: number | null }): number {
+  return s.calories ?? s.estimatedCalories ?? 0;
 }
 
 export const cardioService = {
@@ -88,61 +158,50 @@ export const cardioService = {
     return prisma.cardioSession.findUnique({ where: { id } });
   },
 
-  async create(profileId: string, data: Prisma.CardioSessionUncheckedCreateInput & { userWeight?: number }) {
-    const { userWeight, ...sessionData } = data;
-    const durationMin = (sessionData.duration ?? 0) / 60;
-    const estimatedCalories = userWeight && sessionData.type
-      ? estimateCalories(
-          sessionData.type as string,
-          durationMin,
-          userWeight,
-          sessionData.speed as number,
-          sessionData.incline as number,
-          sessionData.resistance as number
-        )
-      : sessionData.estimatedCalories ?? sessionData.calories;
-
-    const pace = estimatePace(
-      sessionData.speed as number,
-      sessionData.duration as number,
-      sessionData.distance as number
-    );
-
+  async create(profileId: string, input: CardioInput, userWeight?: number | null) {
+    if (!input.type || input.duration === undefined) throw new CardioValidationError('type and duration are required');
+    const d = derive({ ...input, type: input.type, duration: input.duration }, userWeight);
     return prisma.cardioSession.create({
       data: {
-        ...sessionData,
+        type: input.type,
+        name: input.name ?? null,
+        date: input.date ?? new Date(),
+        duration: input.duration,
+        distance: input.distance ?? null,
+        speed: input.speed ?? null,
+        incline: input.incline ?? null,
+        resistance: input.resistance ?? null,
+        calories: input.calories ?? null,
+        avgHeartRate: input.avgHeartRate ?? null,
+        maxHeartRate: input.maxHeartRate ?? null,
+        minHeartRate: input.minHeartRate ?? null,
+        notes: input.notes ?? null,
+        completed: input.completed ?? true,
         profileId,
-        estimatedCalories: estimatedCalories ?? null,
-        pace: pace ?? null,
+        ...d,
       },
     });
   },
 
-  async update(id: string, data: Prisma.CardioSessionUpdateInput & { userWeight?: number }) {
-    const { userWeight, ...updateData } = data;
+  async update(id: string, input: CardioInput, userWeight?: number | null) {
     const existing = await prisma.cardioSession.findUnique({ where: { id } });
     if (!existing) throw new Error('Cardio session not found');
 
-    const type = (updateData.type as string) ?? existing.type;
-    const duration = (updateData.duration as number) ?? existing.duration;
-    const durationMin = duration / 60;
-    const speed = (updateData.speed as number) ?? existing.speed;
-    const incline = (updateData.incline as number) ?? existing.incline;
-    const resistance = (updateData.resistance as number) ?? existing.resistance;
-
-    let estimatedCalories = existing.estimatedCalories;
-    if (userWeight && type) {
-      estimatedCalories = estimateCalories(type, durationMin, userWeight, speed, incline, resistance);
-    }
-
-    const pace = estimatePace(speed, duration, (updateData.distance as number) ?? existing.distance);
+    const d = derive({
+      type: input.type ?? existing.type,
+      duration: input.duration ?? existing.duration,
+      distance: input.distance !== undefined ? input.distance : existing.distance,
+      speed: input.speed !== undefined ? input.speed : existing.speed,
+      incline: input.incline !== undefined ? input.incline : existing.incline,
+      resistance: input.resistance !== undefined ? input.resistance : existing.resistance,
+    }, userWeight);
 
     return prisma.cardioSession.update({
       where: { id },
       data: {
-        ...updateData,
-        estimatedCalories,
-        pace,
+        ...input,
+        ...d,
+        estimatedCalories: d.estimatedCalories ?? existing.estimatedCalories,
       },
     });
   },
@@ -162,14 +221,15 @@ export const cardioService = {
 
     const sessions = await prisma.cardioSession.findMany({
       where,
-      select: { duration: true, distance: true, calories: true, avgHeartRate: true, estimatedCalories: true },
+      select: { duration: true, distance: true, calories: true, avgHeartRate: true, maxHeartRate: true, estimatedCalories: true },
     });
 
     const totalDuration = sessions.reduce((a, s) => a + s.duration, 0);
     const totalDistance = sessions.reduce((a, s) => a + (s.distance ?? 0), 0);
-    const totalCalories = sessions.reduce((a, s) => a + (s.estimatedCalories ?? s.calories ?? 0), 0);
-    const avgHR = sessions.filter(s => s.avgHeartRate).reduce((a, s) => a + (s.avgHeartRate ?? 0), 0) /
-      Math.max(1, sessions.filter(s => s.avgHeartRate).length);
+    const totalCalories = sessions.reduce((a, s) => a + sessionCalories(s), 0);
+    const withHr = sessions.filter(s => s.avgHeartRate);
+    const avgHR = withHr.length ? withHr.reduce((a, s) => a + (s.avgHeartRate ?? 0), 0) / withHr.length : 0;
+    const peakHR = sessions.reduce((a, s) => Math.max(a, s.maxHeartRate ?? 0), 0);
 
     return {
       totalSessions: sessions.length,
@@ -177,23 +237,20 @@ export const cardioService = {
       totalDistance: Number(totalDistance.toFixed(1)),
       totalCalories,
       avgHeartRate: Math.round(avgHR),
+      peakHeartRate: peakHR,
     };
   },
 
+  /** Current week, Monday-start, local time. */
   async getWeeklyStats(profileId: string) {
-    const startOfWeek = new Date();
-    startOfWeek.setDate(startOfWeek.getDate() - startOfWeek.getDay());
-    startOfWeek.setHours(0, 0, 0, 0);
-
+    const today = startOfLocalDay();
+    const startOfWeek = addDays(today, -((today.getDay() + 6) % 7));
     return this.getStats(profileId, startOfWeek);
   },
 
   async getMonthlyStats(profileId: string) {
-    const startOfMonth = new Date();
-    startOfMonth.setDate(1);
-    startOfMonth.setHours(0, 0, 0, 0);
-
-    return this.getStats(profileId, startOfMonth);
+    const now = new Date();
+    return this.getStats(profileId, new Date(now.getFullYear(), now.getMonth(), 1));
   },
 
   async getTypeBreakdown(profileId: string, startDate?: Date, endDate?: Date) {
@@ -216,7 +273,7 @@ export const cardioService = {
       breakdown[s.type].count++;
       breakdown[s.type].totalDuration += s.duration;
       breakdown[s.type].totalDistance += s.distance ?? 0;
-      breakdown[s.type].totalCalories += s.estimatedCalories ?? s.calories ?? 0;
+      breakdown[s.type].totalCalories += sessionCalories(s);
     }
 
     return breakdown;

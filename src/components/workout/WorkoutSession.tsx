@@ -1,20 +1,19 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { motion } from 'framer-motion';
 import {
-  Play, Pause, Square, RotateCcw, Plus, Minus, Check, X, ChevronDown, ChevronUp,
-  Clock, Dumbbell, Zap, Trophy, RotateCw, ArrowUp, ArrowDown, GripVertical,
-  Volume2, VolumeX, Settings, Save, Flag, Heart, BarChart2
+  Play, Pause, Plus, Minus, Check, X, ChevronDown, ChevronUp, ArrowLeft,
+  Clock, Dumbbell, Trash2, Repeat, Volume2, VolumeX, Flag, BarChart2, History, AlertCircle, Settings,
 } from 'lucide-react';
-import { Card, CardContent, CardHeader } from '@/components/ui';
+import { Card } from '@/components/ui';
 import { Button } from '@/components/ui';
 import { Badge } from '@/components/ui';
 import { Input } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import type { ProgressionAnalysis, ProgressionRecommendation } from '@/lib/services/progression';
 
-interface Exercise {
+export interface SessionExerciseInfo {
   id: string;
   name: string;
   category: string;
@@ -22,7 +21,7 @@ interface Exercise {
   equipment: string | null;
 }
 
-interface WorkoutSet {
+export interface SessionSet {
   id: string;
   setNumber: number;
   weight: number;
@@ -35,310 +34,315 @@ interface WorkoutSet {
   completedAt: string | null;
 }
 
-interface SessionExercise {
+export interface SessionExercise {
   id: string;
   order: number;
-  exercise: Exercise;
-  sets: WorkoutSet[];
-  notes: string;
+  exerciseId: string;
+  exercise: SessionExerciseInfo;
+  sets: SessionSet[];
+  notes: string | null;
   completed: boolean;
+  /** Seconds; resolved by the API from routine → exercise config → 90. */
+  restTime?: number;
 }
 
-interface PreviousPerformance {
+export interface SessionData {
+  id: string;
+  name: string;
+  notes: string | null;
+  status: string;
+  completed: boolean;
+  date: string;
+  startTime: string | null;
+  endTime: string | null;
+  duration: number | null;
+  volume: number | null;
+  rpe: number | null;
+  routineId: string | null;
+  exercises: SessionExercise[];
+}
+
+export interface PreviousPerformance {
   exerciseId: string;
-  exercise: Exercise;
-  sets: WorkoutSet[];
+  sets: SessionSet[];
   date: string;
 }
 
+export type SetPatch = Partial<Pick<SessionSet, 'weight' | 'reps' | 'rir' | 'rpe' | 'completed' | 'isWarmup'>>;
+
 interface WorkoutSessionProps {
-  session: {
-    id: string;
-    name: string;
-    routineId?: string;
-    exercises: SessionExercise[];
-    startTime?: string;
-    duration?: number;
-    status: string;
-  };
+  session: SessionData;
   previousPerformance: PreviousPerformance[];
-  onUpdateSet: (sessionExerciseId: string, setNumber: number, data: Partial<WorkoutSet>) => Promise<void>;
-  onCompleteExercise: (sessionExerciseId: string) => Promise<void>;
-  onCompleteSession: () => Promise<void>;
-  onPauseSession: () => Promise<void>;
-  onResumeSession: () => Promise<void>;
+  /** live = in-progress workout; edit = correcting a completed session (no timers, status unchanged). */
+  mode: 'live' | 'edit';
+  error: string | null;
+  onDismissError: () => void;
+  onUpdateSet: (sessionExerciseId: string, setNumber: number, data: SetPatch) => void;
   onAddSet: (sessionExerciseId: string) => Promise<void>;
   onRemoveSet: (sessionExerciseId: string, setNumber: number) => Promise<void>;
-  onAddExercise: (exerciseId: string) => Promise<void>;
-  onRemoveExercise: (exerciseId: string) => Promise<void>;
-  onReorderExercises: (exerciseOrders: { id: string; order: number }[]) => Promise<void>;
-  onUpdateExerciseNotes: (sessionExerciseId: string, notes: string) => Promise<void>;
-  onUpdateSessionNotes: (notes: string) => Promise<void>;
-  onEndSession: () => void;
+  onAddExercise: (exerciseId: string) => Promise<boolean>;
+  onSwapExercise: (sessionExerciseId: string, exerciseId: string) => Promise<boolean>;
+  onRemoveExercise: (sessionExerciseId: string) => Promise<void>;
+  onReorderExercises: (orderedIds: string[]) => Promise<void>;
+  onCompleteExercise: (sessionExerciseId: string, completed: boolean) => Promise<void>;
+  onUpdateExerciseNotes: (sessionExerciseId: string, notes: string) => void;
+  onUpdateSessionNotes: (notes: string) => void;
+  onPause: () => Promise<void>;
+  onResume: () => Promise<void>;
+  onFinish: () => Promise<void>;
+  onDiscard: () => Promise<void>;
+  /** live: leave the page (session stays in progress). edit: return to the read-only view. */
+  onExit: () => void;
 }
 
 const CATEGORIES = ['chest', 'back', 'legs', 'shoulders', 'arms', 'core', 'cardio'];
+const DEFAULT_REST = 90;
+
+export function formatTime(totalSeconds: number) {
+  const s = Math.max(0, Math.floor(totalSeconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  const mm = m.toString().padStart(2, '0');
+  const ss = sec.toString().padStart(2, '0');
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+/** Seconds of training time: active → now - start; paused → pause moment (endTime) - start. */
+function elapsedSeconds(session: SessionData, now: number) {
+  if (!session.startTime) return 0;
+  const start = Date.parse(session.startTime);
+  const end = session.status === 'active' || !session.endTime ? now : Date.parse(session.endTime);
+  return Math.max(0, (end - start) / 1000);
+}
+
+/** Debounced save that also flushes on demand (blur / unmount). */
+function useDebouncedSave<T>(save: (value: T) => void, delay: number) {
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pending = useRef<{ value: T } | null>(null);
+  const saveRef = useRef(save);
+  saveRef.current = save;
+
+  const flush = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    if (pending.current) {
+      const { value } = pending.current;
+      pending.current = null;
+      saveRef.current(value);
+    }
+  }, []);
+
+  const schedule = useCallback((value: T) => {
+    pending.current = { value };
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(flush, delay);
+  }, [delay, flush]);
+
+  const isPending = useCallback(() => pending.current !== null, []);
+
+  useEffect(() => flush, [flush]);
+  return useMemo(() => ({ schedule, flush, isPending }), [schedule, flush, isPending]);
+}
 
 export function WorkoutSession({
   session,
   previousPerformance,
+  mode,
+  error,
+  onDismissError,
   onUpdateSet,
-  onCompleteExercise,
-  onCompleteSession,
-  onPauseSession,
-  onResumeSession,
   onAddSet,
   onRemoveSet,
   onAddExercise,
+  onSwapExercise,
   onRemoveExercise,
   onReorderExercises,
+  onCompleteExercise,
   onUpdateExerciseNotes,
   onUpdateSessionNotes,
-  onEndSession,
+  onPause,
+  onResume,
+  onFinish,
+  onDiscard,
+  onExit,
 }: WorkoutSessionProps) {
-  const [elapsedTime, setElapsedTime] = useState(session.duration ?? 0);
-  const [isTimerRunning, setIsTimerRunning] = useState(session.status === 'active' && session.startTime);
-  const [restTimers, setRestTimers] = useState<Record<string, { remaining: number; total: number; active: boolean }>>({});
-  const [activeRestTimer, setActiveRestTimer] = useState<string | null>(null);
+  const live = mode === 'live';
+  const [now, setNow] = useState(() => Date.now());
+  const [rest, setRest] = useState<{ sessionExerciseId: string; endsAt: number; total: number } | null>(null);
   const [soundEnabled, setSoundEnabled] = useState(true);
-  const [showExerciseSelector, setShowExerciseSelector] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('all');
-  const [sessionNotes, setSessionNotes] = useState('');
-  const [editingExerciseId, setEditingExerciseId] = useState<string | null>(null);
-  const [dragState, setDragState] = useState<{ from: number; to: number } | null>(null);
+  const [selector, setSelector] = useState<{ kind: 'add' } | { kind: 'swap'; sessionExerciseId: string; category: string } | null>(null);
+  const [sessionNotes, setSessionNotes] = useState(session.notes ?? '');
   const [progressionData, setProgressionData] = useState<Record<string, ProgressionAnalysis>>({});
-  const [fetchingProgression, setFetchingProgression] = useState<Set<string>>(new Set());
-  const fetchingProgressionRef = useRef(fetchingProgression);
-  fetchingProgressionRef.current = fetchingProgression;
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
-  const restTimerRefs = useRef<Record<string, NodeJS.Timeout>>({});
-  const startTimeRef = useRef(session.startTime ? new Date(session.startTime).getTime() : Date.now());
+  const [progressionErrors, setProgressionErrors] = useState<Record<string, string>>({});
+  const [dismissedRecs, setDismissedRecs] = useState<Set<string>>(new Set());
+  const [loadingProgression, setLoadingProgression] = useState<Set<string>>(new Set());
+  const requestedProgression = useRef<Set<string>>(new Set());
+  const [controlBusy, setControlBusy] = useState(false);
 
-  // Session timer
+  const notesSaver = useDebouncedSave<string>(onUpdateSessionNotes, 600);
+
+  // Clock: ticks only while something time-based is visible.
+  const ticking = (live && session.status === 'active') || rest !== null;
   useEffect(() => {
-    if (isTimerRunning) {
-      timerRef.current = setInterval(() => {
-        setElapsedTime((prev) => prev + 1);
-      }, 1000);
-    } else {
-      if (timerRef.current) clearInterval(timerRef.current);
+    if (!ticking) return;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(t);
+  }, [ticking]);
+
+  const restRemaining = rest ? Math.max(0, Math.ceil((rest.endsAt - now) / 1000)) : 0;
+
+  useEffect(() => {
+    if (rest && restRemaining <= 0) {
+      setRest(null);
+      if (soundEnabled) playNotificationSound();
     }
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
-  }, [isTimerRunning]);
+  }, [rest, restRemaining, soundEnabled]);
 
-  // Rest timers
+  // Progression recommendations (live mode only), fetched once per exercise.
+  const exerciseIdsKey = session.exercises.map(e => e.exerciseId).join(',');
   useEffect(() => {
-    Object.entries(restTimers).forEach(([key, timer]) => {
-      if (timer.active && timer.remaining > 0) {
-        restTimerRefs.current[key] = setInterval(() => {
-          setRestTimers((prev) => ({
-            ...prev,
-            [key]: { ...prev[key], remaining: prev[key].remaining - 1 },
-          }));
-        }, 1000);
-      } else if (timer.active && timer.remaining <= 0) {
-        if (restTimerRefs.current[key]) clearInterval(restTimerRefs.current[key]);
-        setRestTimers((prev) => ({
-          ...prev,
-          [key]: { ...prev[key], active: false },
+    if (!live) return;
+    const ids = [...new Set(exerciseIdsKey.split(',').filter(Boolean))];
+    for (const exerciseId of ids) {
+      if (requestedProgression.current.has(exerciseId)) continue;
+      requestedProgression.current.add(exerciseId);
+      setLoadingProgression(prev => new Set(prev).add(exerciseId));
+      fetch(`/api/progression/recommendations?exerciseId=${encodeURIComponent(exerciseId)}`)
+        .then(async (res) => {
+          const data = await res.json().catch(() => null);
+          if (!res.ok) throw new Error(data?.error || `Request failed (${res.status})`);
+          setProgressionData(prev => ({ ...prev, [exerciseId]: data }));
+        })
+        .catch((e: Error) => setProgressionErrors(prev => ({ ...prev, [exerciseId]: e.message })))
+        .finally(() => setLoadingProgression(prev => {
+          const next = new Set(prev);
+          next.delete(exerciseId);
+          return next;
         }));
-        // Play sound
-        if (soundEnabled) {
-          playNotificationSound();
-        }
-        setActiveRestTimer(null);
-      }
-    });
-    return () => {
-      Object.values(restTimerRefs.current).forEach((t) => clearInterval(t));
-    };
-  }, [restTimers, soundEnabled]);
+    }
+  }, [live, exerciseIdsKey]);
 
-  const playNotificationSound = () => {
-    const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
-    const oscillator = audioContext.createOscillator();
-    const gainNode = audioContext.createGain();
-    oscillator.connect(gainNode);
-    gainNode.connect(audioContext.destination);
-    oscillator.frequency.value = 800;
-    oscillator.type = 'sine';
-    gainNode.gain.value = 0.3;
-    oscillator.start();
-    setTimeout(() => {
-      oscillator.stop();
-      audioContext.close();
-    }, 200);
-  };
-
-  const formatTime = (seconds: number) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
-  };
-
-  const fetchProgression = useCallback(async (exerciseId: string) => {
-    if (fetchingProgressionRef.current?.has(exerciseId)) return;
-    setFetchingProgression(prev => new Set(prev).add(exerciseId));
+  const runControl = async (fn: () => Promise<void>) => {
+    setControlBusy(true);
     try {
-      const res = await fetch(`/api/progression/recommendations?exerciseId=${exerciseId}`);
-      if (res.ok) {
-        const data = await res.json();
-        setProgressionData(prev => ({ ...prev, [exerciseId]: data }));
-      }
-    } catch (error) {
-      console.error('Failed to fetch progression:', error);
+      await fn();
     } finally {
-      setFetchingProgression(prev => {
-        const next = new Set(prev);
-        next.delete(exerciseId);
-        return next;
-      });
-    }
-  }, []);
-
-  // Fetch progression for all exercises on mount
-  useEffect(() => {
-    session.exercises.forEach(ex => {
-      fetchProgression(ex.exercise.id);
-    });
-  }, [session.exercises, fetchProgression]);
-
-  const handleSetComplete = async (exerciseId: string, setNumber: number, completed: boolean) => {
-    await onUpdateSet(exerciseId, setNumber, {
-      completed,
-      completedAt: completed ? new Date().toISOString() : null,
-    });
-
-    // Auto-start rest timer for non-last sets
-    const exercise = session.exercises.find(e => e.id === exerciseId);
-    const set = exercise?.sets.find(s => s.setNumber === setNumber);
-    const isLastSet = exercise && setNumber >= exercise.sets.length;
-
-    if (completed && !isLastSet && !set?.isWarmup) {
-      const restTime = 90; // default, could be from routine
-      startRestTimer(`${exerciseId}-${setNumber}`, restTime);
+      setControlBusy(false);
     }
   };
 
-  const startRestTimer = (key: string, seconds: number) => {
-    setRestTimers((prev) => ({
-      ...prev,
-      [key]: { remaining: seconds, total: seconds, active: true },
-    }));
-    setActiveRestTimer(key);
-  };
+  const allSets = session.exercises.flatMap(e => e.sets);
+  const completedSets = allSets.filter(s => s.completed).length;
+  const totalSets = allSets.length;
+  const totalVolume = allSets.reduce((sum, s) => sum + (s.completed && !s.isWarmup ? s.weight * s.reps : 0), 0);
 
-  const cancelRestTimer = (key: string) => {
-    if (restTimerRefs.current[key]) clearInterval(restTimerRefs.current[key]);
-    setRestTimers((prev) => {
-      const next = { ...prev };
-      delete next[key];
-      return next;
-    });
-    if (activeRestTimer === key) setActiveRestTimer(null);
-  };
-
-  const handleWeightChange = async (exerciseId: string, setNumber: number, weight: number) => {
-    await onUpdateSet(exerciseId, setNumber, { weight });
-  };
-
-  const handleRepsChange = async (exerciseId: string, setNumber: number, reps: number) => {
-    await onUpdateSet(exerciseId, setNumber, { reps });
-  };
-
-  const handleRIRChange = async (exerciseId: string, setNumber: number, rir: number) => {
-    await onUpdateSet(exerciseId, setNumber, { rir });
-  };
-
-  const handleRPEChange = async (exerciseId: string, setNumber: number, rpe: number) => {
-    await onUpdateSet(exerciseId, setNumber, { rpe });
-  };
-
-  const handleToggleWarmup = async (exerciseId: string, setNumber: number, isWarmup: boolean) => {
-    await onUpdateSet(exerciseId, setNumber, { isWarmup });
-  };
-
-  const handleAddSet = async (exerciseId: string) => {
-    await onAddSet(exerciseId);
-  };
-
-  const handleRemoveSet = async (exerciseId: string, setNumber: number) => {
-    await onRemoveSet(exerciseId, setNumber);
-  };
-
-  const handlePreviousPerformanceClick = (exerciseId: string, setNumber: number) => {
-    const prev = previousPerformance.find(p => p.exerciseId === exerciseId);
-    const set = prev?.sets[setNumber - 1];
-    if (set) {
-      handleWeightChange(exerciseId, setNumber, set.weight);
-      handleRepsChange(exerciseId, setNumber, set.reps);
-      if (set.rir) handleRIRChange(exerciseId, setNumber, set.rir);
-      if (set.rpe) handleRPEChange(exerciseId, setNumber, set.rpe);
+  const handleSetComplete = (ex: SessionExercise, set: SessionSet, completed: boolean) => {
+    onUpdateSet(ex.id, set.setNumber, { completed });
+    if (!live || !completed || set.isWarmup) return;
+    const remaining = allSets.filter(s => !s.completed && s.id !== set.id).length;
+    if (remaining === 0) {
+      setRest(null);
+      return;
     }
+    const seconds = ex.restTime ?? DEFAULT_REST;
+    setNow(Date.now());
+    setRest({ sessionExerciseId: ex.id, endsAt: Date.now() + seconds * 1000, total: seconds });
   };
 
-  const totalVolume = session.exercises.reduce((sum, ex) =>
-    sum + ex.sets.reduce((s, set) => s + (set.completed ? set.weight * set.reps : 0), 0), 0
-  );
+  const move = (index: number, delta: -1 | 1) => {
+    const ids = session.exercises.map(e => e.id);
+    const target = index + delta;
+    if (target < 0 || target >= ids.length) return;
+    [ids[index], ids[target]] = [ids[target], ids[index]];
+    void onReorderExercises(ids);
+  };
 
-  const completedSets = session.exercises.reduce((sum, ex) =>
-    sum + ex.sets.filter(s => s.completed).length, 0
-  );
-
-  const totalSets = session.exercises.reduce((sum, ex) => sum + ex.sets.length, 0);
+  const elapsed = elapsedSeconds(session, now);
+  const restExerciseName = rest ? session.exercises.find(e => e.id === rest.sessionExerciseId)?.exercise.name : null;
 
   return (
-    <div className="h-screen flex flex-col bg-bg-primary">
+    <div className="min-h-screen flex flex-col bg-bg-primary">
       {/* Sticky Header */}
       <div className="sticky top-0 z-20 bg-bg-primary/95 backdrop-blur-sm border-b border-border-primary">
         <div className="max-w-4xl mx-auto">
           <div className="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div className="flex items-center gap-4">
-              <Button variant="ghost" size="icon" onClick={onEndSession} className="text-accent-red">
-                <X className="w-5 h-5" />
+            <div className="flex items-center gap-4 min-w-0">
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => { notesSaver.flush(); onExit(); }}
+                title={live ? 'Leave — the workout stays in progress' : 'Done editing'}
+                aria-label={live ? 'Leave workout (stays in progress)' : 'Done editing'}
+              >
+                <ArrowLeft className="w-5 h-5" />
               </Button>
-              <div>
-                <h1 className="text-xl font-bold text-text-primary">{session.name}</h1>
+              <div className="min-w-0">
+                <h1 className="text-xl font-bold text-text-primary truncate">
+                  {live ? session.name : `Editing: ${session.name}`}
+                </h1>
                 <p className="text-sm text-text-muted">
-                  {session.exercises.length} exercises • {completedSets}/{totalSets} sets • {formatTime(elapsedTime)}
+                  {session.exercises.length} exercises • {completedSets}/{totalSets} sets
+                  {live && session.status === 'paused' && ' • Paused'}
+                  {!live && ' • Completed session (status is kept)'}
                 </p>
               </div>
             </div>
 
-            {/* Timer Display */}
-            <div className="flex items-center gap-4">
-              <div className="flex items-center gap-2 px-4 py-2 bg-bg-card border border-border-primary rounded-xl">
-                <Clock className="w-5 h-5 text-accent-orange" />
-                <span className="font-mono text-lg font-bold text-text-primary tabular-nums">{formatTime(elapsedTime)}</span>
-              </div>
-
-              {/* Session Controls */}
-              <div className="flex items-center gap-2">
+            {live ? (
+              <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2 px-4 py-2 bg-bg-card border border-border-primary rounded-xl">
+                  <Clock className={cn('w-5 h-5', session.status === 'active' ? 'text-accent-orange' : 'text-text-muted')} />
+                  <span className="font-mono text-lg font-bold text-text-primary tabular-nums">{formatTime(elapsed)}</span>
+                </div>
                 {session.status === 'active' ? (
-                  <Button variant="secondary" size="icon" onClick={() => onPauseSession()} className="h-10 w-10">
+                  <Button variant="secondary" size="icon" disabled={controlBusy} onClick={() => runControl(onPause)} className="h-10 w-10" title="Pause workout" aria-label="Pause workout">
                     <Pause className="w-5 h-5" />
                   </Button>
                 ) : (
-                  <Button variant="secondary" size="icon" onClick={() => onResumeSession()} className="h-10 w-10">
+                  <Button variant="secondary" size="icon" disabled={controlBusy} onClick={() => runControl(onResume)} className="h-10 w-10" title="Resume workout" aria-label="Resume workout">
                     <Play className="w-5 h-5" />
                   </Button>
                 )}
-                <Button variant="secondary" size="icon" onClick={() => {
-                  if (timerRef.current) clearInterval(timerRef.current);
-                  setIsTimerRunning(false);
-                  startTimeRef.current = Date.now();
-                  setElapsedTime(0);
-                }} className="h-10 w-10">
-                  <RotateCcw className="w-5 h-5" />
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  disabled={controlBusy}
+                  className="h-10 w-10 text-accent-red"
+                  title="Discard workout"
+                  aria-label="Discard workout"
+                  onClick={() => {
+                    if (confirm('Discard this workout? All logged sets in it will be permanently deleted.')) {
+                      void runControl(onDiscard);
+                    }
+                  }}
+                >
+                  <Trash2 className="w-5 h-5" />
                 </Button>
-                <Button variant="primary" size="icon" onClick={onCompleteSession} className="h-10 w-10 bg-accent-green hover:bg-accent-green/90">
-                  <Check className="w-5 h-5" />
+                <Button
+                  variant="primary"
+                  disabled={controlBusy}
+                  className="h-10 bg-accent-green hover:bg-accent-green/90"
+                  title="Finish workout"
+                  onClick={() => {
+                    notesSaver.flush();
+                    const msg = completedSets < totalSets
+                      ? `Finish workout? ${totalSets - completedSets} of ${totalSets} sets are not marked done and won't count toward volume or records.`
+                      : 'Finish workout?';
+                    if (confirm(msg)) void runControl(onFinish);
+                  }}
+                >
+                  <Check className="w-5 h-5 mr-1" />
+                  Finish
                 </Button>
               </div>
-            </div>
+            ) : (
+              <Button variant="primary" onClick={() => { notesSaver.flush(); onExit(); }}>
+                <Check className="w-4 h-4 mr-1" />
+                Done editing
+              </Button>
+            )}
           </div>
 
           {/* Progress Bar */}
@@ -353,41 +357,51 @@ export function WorkoutSession({
             </div>
             <div className="flex justify-between text-xs text-text-muted mt-1">
               <span>{completedSets}/{totalSets} sets completed</span>
-              <span>{totalVolume.toLocaleString()} kg volume</span>
+              <span>{totalVolume.toLocaleString()} kg volume (working sets)</span>
             </div>
           </div>
 
-          {/* Active Rest Timer Banner */}
-          {activeRestTimer && (
-            <motion.div
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              className="px-4 pb-4"
-            >
-              <div className="bg-accent-blue-bg/30 border border-accent-blue-border rounded-xl p-3 flex items-center justify-between">
+          {/* Rest Timer Banner */}
+          {live && rest && (
+            <div className="px-4 pb-4">
+              <div className="bg-accent-blue-bg/30 border border-accent-blue-border rounded-xl p-3 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-lg bg-accent-blue-bg flex items-center justify-center">
                     <Clock className="w-5 h-5 text-accent-blue" />
                   </div>
                   <div>
-                    <p className="text-sm font-medium text-text-primary">Rest Timer</p>
-                    <p className="text-xs text-text-muted">
-                      {restTimers[activeRestTimer] ? formatTime(restTimers[activeRestTimer].remaining) : '0:00'} / {restTimers[activeRestTimer] ? formatTime(restTimers[activeRestTimer].total) : '0:00'}
+                    <p className="text-sm font-medium text-text-primary">Rest{restExerciseName ? ` — ${restExerciseName}` : ''}</p>
+                    <p className="text-xs text-text-muted font-mono">
+                      {formatTime(restRemaining)} / {formatTime(rest.total)}
                     </p>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Button variant="secondary" size="sm" onClick={() => cancelRestTimer(activeRestTimer)}>
-                    <X className="w-4 h-4 mr-1" />
-                    Cancel
+                  <Button variant="ghost" size="sm" onClick={() => setRest(r => r && ({ ...r, endsAt: r.endsAt + 15000, total: r.total + 15 }))}>
+                    +15s
                   </Button>
-                  <Button variant="ghost" size="sm" onClick={() => setSoundEnabled(!soundEnabled)}>
+                  <Button variant="secondary" size="sm" onClick={() => setRest(null)}>
+                    <X className="w-4 h-4 mr-1" />
+                    Skip
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={() => setSoundEnabled(!soundEnabled)} aria-label={soundEnabled ? 'Mute rest alarm' : 'Unmute rest alarm'}>
                     {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
                   </Button>
                 </div>
               </div>
-            </motion.div>
+            </div>
+          )}
+
+          {error && (
+            <div className="px-4 pb-4">
+              <div role="alert" className="flex items-start gap-2 p-3 rounded-xl border border-accent-red/40 bg-accent-red-bg/20 text-sm text-accent-red">
+                <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+                <span className="flex-1">{error}</span>
+                <button onClick={onDismissError} className="text-accent-red/80 hover:text-accent-red" aria-label="Dismiss error">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
           )}
         </div>
       </div>
@@ -398,249 +412,278 @@ export function WorkoutSession({
           value={sessionNotes}
           onChange={(e) => {
             setSessionNotes(e.target.value);
-            onUpdateSessionNotes(e.target.value);
+            notesSaver.schedule(e.target.value);
           }}
+          onBlur={notesSaver.flush}
           placeholder="Session notes... (how you're feeling, adjustments, etc.)"
           className="bg-bg-card border-border-primary"
         />
       </div>
 
       {/* Exercise List */}
-      <div className="flex-1 overflow-y-auto max-w-4xl mx-auto w-full px-4 pb-20">
-        <AnimatePresence mode="wait">
-          {session.exercises.map((exercise, index) => (
-            <motion.div
-              key={exercise.id}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, x: -20 }}
-              transition={{ duration: 0.2 }}
-            >
-              <WorkoutExerciseCard
-                exercise={exercise}
-                index={index}
-                previousSet={previousPerformance.find(p => p.exerciseId === exercise.exercise.id)?.sets}
-                onSetComplete={handleSetComplete}
-                onWeightChange={handleWeightChange}
-                onRepsChange={handleRepsChange}
-                onRIRChange={handleRIRChange}
-                onRPEChange={handleRPEChange}
-                onToggleWarmup={handleToggleWarmup}
-                onAddSet={handleAddSet}
-                onRemoveSet={handleRemoveSet}
-                onCompleteExercise={() => onCompleteExercise(exercise.id)}
-                onUpdateNotes={(notes) => onUpdateExerciseNotes(exercise.id, notes)}
-                onMoveUp={() => index > 0 && onReorderExercises(
-                  session.exercises.map((e, i) => ({ id: e.id, order: i === index - 1 ? index : i === index ? index - 1 : i + 1 }))
-                )}
-                onMoveDown={() => index < session.exercises.length - 1 && onReorderExercises(
-                  session.exercises.map((e, i) => ({ id: e.id, order: i === index + 1 ? index : i === index ? index + 1 : i + 1 }))
-                )}
-                onRemove={() => onRemoveExercise(exercise.exercise.id)}
-                isEditing={editingExerciseId === exercise.id}
-                onToggleEdit={() => setEditingExerciseId(editingExerciseId === exercise.id ? null : exercise.id)}
-                restTimer={restTimers[`${exercise.id}-${exercise.sets.find(s => !s.completed && !s.isWarmup)?.setNumber ?? 1}`]}
-                activeRestTimer={activeRestTimer}
-                progressionData={progressionData}
-                fetchingProgression={fetchingProgression}
-                setProgressionData={setProgressionData}
-              />
-            </motion.div>
-          ))}
-        </AnimatePresence>
+      <div className="flex-1 max-w-4xl mx-auto w-full px-4 pb-20">
+        {session.exercises.map((exercise, index) => (
+          <WorkoutExerciseCard
+            key={exercise.id}
+            exercise={exercise}
+            index={index}
+            isLast={index === session.exercises.length - 1}
+            live={live}
+            previousSets={previousPerformance.find(p => p.exerciseId === exercise.exerciseId)?.sets}
+            onSetComplete={(set, completed) => handleSetComplete(exercise, set, completed)}
+            onUpdateSet={(setNumber, data) => onUpdateSet(exercise.id, setNumber, data)}
+            onAddSet={() => onAddSet(exercise.id)}
+            onRemoveSet={(setNumber) => onRemoveSet(exercise.id, setNumber)}
+            onToggleComplete={() => onCompleteExercise(exercise.id, !exercise.completed)}
+            onUpdateNotes={(notes) => onUpdateExerciseNotes(exercise.id, notes)}
+            onMoveUp={() => move(index, -1)}
+            onMoveDown={() => move(index, 1)}
+            onSwap={() => setSelector({ kind: 'swap', sessionExerciseId: exercise.id, category: exercise.exercise.category })}
+            onRemove={() => {
+              if (confirm(`Remove ${exercise.exercise.name} and its ${exercise.sets.length} set(s) from this workout?`)) {
+                void onRemoveExercise(exercise.id);
+              }
+            }}
+            restActive={rest?.sessionExerciseId === exercise.id ? restRemaining : null}
+            progression={live && !dismissedRecs.has(exercise.exerciseId) ? progressionData[exercise.exerciseId] : undefined}
+            progressionLoading={live && loadingProgression.has(exercise.exerciseId)}
+            progressionError={live ? progressionErrors[exercise.exerciseId] : undefined}
+            onDismissProgression={() => setDismissedRecs(prev => new Set(prev).add(exercise.exerciseId))}
+          />
+        ))}
 
         {session.exercises.length === 0 && (
           <div className="text-center py-12">
             <Dumbbell className="w-12 h-12 text-text-muted mx-auto mb-4" />
-            <p className="text-text-secondary mb-2">No exercises in this session</p>
-            <Button variant="secondary" onClick={() => setShowExerciseSelector(true)}>
-              <Plus className="w-4 h-4 mr-1" />
-              Add Exercise
-            </Button>
+            <p className="text-text-secondary mb-2">No exercises in this session yet</p>
           </div>
         )}
 
-        {/* Add Exercise Button */}
-        <Button
-          variant="secondary"
-          className="w-full mt-4"
-          onClick={() => setShowExerciseSelector(true)}
-        >
+        <Button variant="secondary" className="w-full mt-4" onClick={() => setSelector({ kind: 'add' })}>
           <Plus className="w-4 h-4 mr-2" />
           Add Exercise to Session
         </Button>
       </div>
 
-      {/* Exercise Selector Modal */}
-      {showExerciseSelector && (
+      {selector && (
         <ExerciseSelectorModal
-          isOpen={showExerciseSelector}
-          onClose={() => setShowExerciseSelector(false)}
-          onSelect={async (exerciseId: string) => {
-            await onAddExercise(exerciseId);
-            setShowExerciseSelector(false);
+          title={selector.kind === 'swap' ? 'Swap Exercise' : 'Add Exercise'}
+          initialCategory={selector.kind === 'swap' ? selector.category : 'all'}
+          excludeIds={selector.kind === 'swap'
+            ? [session.exercises.find(e => e.id === selector.sessionExerciseId)?.exerciseId ?? '']
+            : []}
+          onClose={() => setSelector(null)}
+          onSelect={async (exerciseId) => {
+            const ok = selector.kind === 'swap'
+              ? await onSwapExercise(selector.sessionExerciseId, exerciseId)
+              : await onAddExercise(exerciseId);
+            if (ok) setSelector(null);
+            return ok;
           }}
-          excludeIds={session.exercises.map(e => e.exercise.id)}
         />
       )}
     </div>
   );
 }
 
+function playNotificationSound() {
+  try {
+    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const audioContext = new Ctx();
+    const oscillator = audioContext.createOscillator();
+    const gainNode = audioContext.createGain();
+    oscillator.connect(gainNode);
+    gainNode.connect(audioContext.destination);
+    oscillator.frequency.value = 800;
+    oscillator.type = 'sine';
+    gainNode.gain.value = 0.3;
+    oscillator.start();
+    setTimeout(() => {
+      oscillator.stop();
+      audioContext.close();
+    }, 200);
+  } catch (e) {
+    // Audio can be blocked by the browser until the user interacts; the visual timer still ends.
+    console.warn('Rest timer sound unavailable:', e);
+  }
+}
+
 interface WorkoutExerciseCardProps {
   exercise: SessionExercise;
   index: number;
-  previousSet: WorkoutSet[] | undefined;
-  onSetComplete: (exerciseId: string, setNumber: number, completed: boolean) => void;
-  onWeightChange: (exerciseId: string, setNumber: number, weight: number) => void;
-  onRepsChange: (exerciseId: string, setNumber: number, reps: number) => void;
-  onRIRChange: (exerciseId: string, setNumber: number, rir: number) => void;
-  onRPEChange: (exerciseId: string, setNumber: number, rpe: number) => void;
-  onToggleWarmup: (exerciseId: string, setNumber: number, isWarmup: boolean) => void;
-  onAddSet: (exerciseId: string) => void;
-  onRemoveSet: (exerciseId: string, setNumber: number) => void;
-  onCompleteExercise: () => void;
+  isLast: boolean;
+  live: boolean;
+  previousSets: SessionSet[] | undefined;
+  onSetComplete: (set: SessionSet, completed: boolean) => void;
+  onUpdateSet: (setNumber: number, data: SetPatch) => void;
+  onAddSet: () => Promise<void>;
+  onRemoveSet: (setNumber: number) => Promise<void>;
+  onToggleComplete: () => Promise<void>;
   onUpdateNotes: (notes: string) => void;
   onMoveUp: () => void;
   onMoveDown: () => void;
+  onSwap: () => void;
   onRemove: () => void;
-  isEditing: boolean;
-  onToggleEdit: () => void;
-  restTimer: { remaining: number; total: number; active: boolean } | undefined;
-  activeRestTimer: string | null;
-  progressionData: Record<string, ProgressionAnalysis>;
-  fetchingProgression: Set<string>;
-  setProgressionData: React.Dispatch<React.SetStateAction<Record<string, ProgressionAnalysis>>>;
+  restActive: number | null;
+  progression: ProgressionAnalysis | undefined;
+  progressionLoading: boolean;
+  progressionError: string | undefined;
+  onDismissProgression: () => void;
 }
 
 function WorkoutExerciseCard({
   exercise,
   index,
-  previousSet,
+  isLast,
+  live,
+  previousSets,
   onSetComplete,
-  onWeightChange,
-  onRepsChange,
-  onRIRChange,
-  onRPEChange,
-  onToggleWarmup,
+  onUpdateSet,
   onAddSet,
   onRemoveSet,
-  onCompleteExercise,
+  onToggleComplete,
   onUpdateNotes,
   onMoveUp,
   onMoveDown,
+  onSwap,
   onRemove,
-  isEditing,
-  onToggleEdit,
-  restTimer,
-  activeRestTimer,
+  restActive,
+  progression,
+  progressionLoading,
+  progressionError,
+  onDismissProgression,
 }: WorkoutExerciseCardProps) {
-  const [expanded, setExpanded] = useState(true);
   const ex = exercise.exercise;
-  const { progressionData, fetchingProgression, setProgressionData } = {
-    progressionData: {} as Record<string, ProgressionAnalysis>,
-    fetchingProgression: new Set<string>(),
-    setProgressionData: (_: (prev: Record<string, ProgressionAnalysis>) => Record<string, ProgressionAnalysis>) => {},
-  };
-  const completedSets = exercise.sets.filter(s => s.completed).length;
-  const isExerciseComplete = completedSets >= exercise.sets.filter(s => !s.isWarmup).length && exercise.sets.length > 0;
+  const [notes, setNotes] = useState(exercise.notes ?? '');
+  const notesSaver = useDebouncedSave<string>(onUpdateNotes, 600);
+  const [showNotes, setShowNotes] = useState(!!exercise.notes);
 
-  const getPreviousSet = (setNumber: number) => {
-    return previousSet?.find(s => s.setNumber === setNumber);
+  // Keep local notes in sync when the server value changes and nothing is pending.
+  useEffect(() => {
+    if (!notesSaver.isPending()) setNotes(exercise.notes ?? '');
+  }, [exercise.notes, notesSaver]);
+
+  const workingSets = exercise.sets.filter(s => !s.isWarmup);
+  const allWorkingDone = workingSets.length > 0 && workingSets.every(s => s.completed);
+  const isComplete = exercise.completed || allWorkingDone;
+
+  const fillNextSet = (weight: number, reps: number) => {
+    const nextSet = exercise.sets.find(s => !s.completed && !s.isWarmup);
+    if (nextSet) onUpdateSet(nextSet.setNumber, { weight, reps });
   };
 
   return (
-    <Card variant="default" className={cn('mb-4 overflow-hidden', isExerciseComplete && 'ring-2 ring-accent-green/30')}>
+    <Card variant="default" className={cn('mb-4 overflow-hidden', isComplete && 'ring-2 ring-accent-green/30')}>
       {/* Exercise Header */}
       <div className="p-4 flex items-center gap-3 border-b border-border-primary bg-bg-card/50">
         <div className="w-8 h-8 rounded-lg bg-bg-tertiary flex items-center justify-center text-text-muted font-medium">
           {index + 1}
         </div>
-        <GripVertical className="w-5 h-5 text-text-muted cursor-grab hover:text-text-primary" />
         <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <h3 className="font-bold text-text-primary truncate">{ex.name}</h3>
-            {exercise.sets.some(s => s.isWarmup) && (
-              <Badge variant="gray" size="xs">Has Warmup</Badge>
-            )}
-            {isExerciseComplete && (
+            {isComplete && (
               <Badge variant="green" size="xs"><Check className="w-3 h-3 mr-1" />Complete</Badge>
             )}
           </div>
-          <p className="text-xs text-text-muted capitalize">{ex.category} • {ex.equipment ?? 'bodyweight'}</p>
+          <p className="text-xs text-text-muted capitalize">
+            {ex.category} • {ex.equipment ?? 'bodyweight'}
+            {live && <span className="normal-case"> • Rest {exercise.restTime ?? DEFAULT_REST}s</span>}
+            {restActive !== null && <span className="normal-case text-accent-blue"> • resting {formatTime(restActive)}</span>}
+          </p>
         </div>
         <div className="flex items-center gap-1">
-          <Button variant="ghost" size="icon" onClick={onMoveUp} disabled={index === 0} className="opacity-50">
+          <Button variant="ghost" size="icon" onClick={onMoveUp} disabled={index === 0} title="Move up" aria-label="Move exercise up">
             <ChevronUp className="w-4 h-4" />
           </Button>
-          <Button variant="ghost" size="icon" onClick={onMoveDown} disabled={index === 999} className="opacity-50">
+          <Button variant="ghost" size="icon" onClick={onMoveDown} disabled={isLast} title="Move down" aria-label="Move exercise down">
             <ChevronDown className="w-4 h-4" />
           </Button>
-          <Button variant="ghost" size="icon" onClick={onToggleEdit}>
-            {isEditing ? <X className="w-4 h-4" /> : <Settings className="w-4 h-4" />}
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => void onToggleComplete()}
+            title={exercise.completed ? 'Mark exercise as not done' : 'Mark exercise as done'}
+            aria-label={exercise.completed ? 'Mark exercise as not done' : 'Mark exercise as done'}
+          >
+            {exercise.completed ? <Check className="w-4 h-4 text-accent-green" /> : <Flag className="w-4 h-4" />}
           </Button>
-          <Button variant="ghost" size="icon" onClick={onCompleteExercise} disabled={isExerciseComplete}>
-            {isExerciseComplete ? <Check className="w-4 h-4 text-accent-green" /> : <Flag className="w-4 h-4" />}
+          <Button variant="ghost" size="icon" onClick={onSwap} title="Swap exercise (keeps sets)" aria-label="Swap exercise">
+            <Repeat className="w-4 h-4" />
           </Button>
-          <Button variant="ghost" size="icon" onClick={onRemove} className="text-accent-red hover:bg-accent-red-bg/10">
-            <RotateCw className="w-4 h-4" />
+          <Button variant="ghost" size="icon" onClick={onRemove} className="text-accent-red hover:bg-accent-red-bg/10" title="Remove exercise" aria-label="Remove exercise">
+            <Trash2 className="w-4 h-4" />
           </Button>
         </div>
+      </div>
+
+      {/* Column labels */}
+      <div className="px-3 pt-2 flex items-center gap-3 text-[11px] uppercase tracking-wide text-text-muted">
+        <span className="w-10 text-center">Set</span>
+        <span className="w-10 text-center">Done</span>
+        <span className="w-24 text-center">kg</span>
+        <span className="w-20 text-center">Reps</span>
+        <span className="w-16 text-center">RIR</span>
+        <span className="w-16 text-center">RPE</span>
+        <span className="w-12 text-center">Warm</span>
       </div>
 
       {/* Sets List */}
       <div className="divide-y divide-border-primary">
-        {exercise.sets.map((set, setIndex) => (
+        {exercise.sets.map((set) => (
           <WorkoutSetRow
             key={set.id}
             set={set}
-            setIndex={setIndex}
-            totalSets={exercise.sets.length}
-            previousSet={getPreviousSet(set.setNumber)}
-            onComplete={(completed) => onSetComplete(exercise.id, set.setNumber, completed)}
-            onWeightChange={(weight) => onWeightChange(exercise.id, set.setNumber, weight)}
-            onRepsChange={(reps) => onRepsChange(exercise.id, set.setNumber, reps)}
-            onRIRChange={(rir) => onRIRChange(exercise.id, set.setNumber, rir)}
-            onRPEChange={(rpe) => onRPEChange(exercise.id, set.setNumber, rpe)}
-            onToggleWarmup={(isWarmup) => onToggleWarmup(exercise.id, set.setNumber, isWarmup)}
-            onRemove={() => setIndex > 0 && onRemoveSet(exercise.id, set.setNumber)}
-            isLastSet={setIndex === exercise.sets.length - 1}
-            restTimer={setIndex === 0 ? restTimer : undefined}
-            activeRestTimer={activeRestTimer === `${exercise.id}-${set.setNumber}`}
-            onStartRest={(seconds) => {}}
+            canRemove={exercise.sets.length > 1}
+            previousSet={previousSets?.find(s => s.setNumber === set.setNumber)}
+            onComplete={(completed) => onSetComplete(set, completed)}
+            onSave={(data) => onUpdateSet(set.setNumber, data)}
+            onRemove={() => void onRemoveSet(set.setNumber)}
           />
         ))}
       </div>
 
-      {/* Add Set Button */}
-      <div className="p-3 border-t border-border-primary">
-        <Button variant="ghost" className="w-full justify-start" onClick={() => onAddSet(exercise.id)}>
+      {/* Add Set / Notes toggles */}
+      <div className="p-3 border-t border-border-primary flex items-center gap-2">
+        <Button variant="ghost" className="flex-1 justify-start" onClick={() => void onAddSet()}>
           <Plus className="w-4 h-4 mr-2" />
           Add Set ({exercise.sets.length + 1})
         </Button>
+        {!showNotes && (
+          <Button variant="ghost" size="sm" onClick={() => setShowNotes(true)}>
+            <Settings className="w-4 h-4 mr-1" />
+            Notes
+          </Button>
+        )}
       </div>
 
       {/* Exercise Notes */}
-      <div className="px-4 py-3 border-t border-border-primary bg-bg-card/50">
-        <Input
-          value={exercise.notes}
-          onChange={(e) => onUpdateNotes(e.target.value)}
-          placeholder="Exercise notes (form cues, adjustments...)"
-          className="text-sm"
-        />
-      </div>
+      {showNotes && (
+        <div className="px-4 py-3 border-t border-border-primary bg-bg-card/50">
+          <Input
+            value={notes}
+            onChange={(e) => {
+              setNotes(e.target.value);
+              notesSaver.schedule(e.target.value);
+            }}
+            onBlur={notesSaver.flush}
+            placeholder="Exercise notes (form cues, adjustments...)"
+            className="text-sm"
+          />
+        </div>
+      )}
 
       {/* Previous Performance Reference */}
-      {previousSet && previousSet.length > 0 && (
+      {previousSets && previousSets.length > 0 && (
         <div className="px-4 py-3 border-t border-border-primary bg-accent-purple-bg/10">
           <p className="text-xs font-medium text-accent-purple mb-2 flex items-center gap-1">
             <BarChart2 className="w-3.5 h-3.5" />
             Previous Performance
           </p>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
-            {previousSet.slice(0, 5).map((pset) => (
-              <div key={pset.setNumber} className="text-center p-2 bg-bg-primary rounded-lg border border-border-primary">
-                <p className="text-text-muted">Set {pset.setNumber}</p>
+            {previousSets.slice(0, 8).map((pset) => (
+              <div key={pset.id ?? pset.setNumber} className="text-center p-2 bg-bg-primary rounded-lg border border-border-primary">
+                <p className="text-text-muted">Set {pset.setNumber}{pset.isWarmup ? ' (W)' : ''}</p>
                 <p className="font-mono font-bold text-text-primary">{pset.weight}kg × {pset.reps}</p>
                 {pset.rir !== null && <p className="text-accent-orange">RIR {pset.rir}</p>}
                 {pset.rpe !== null && <p className="text-accent-blue">RPE {pset.rpe}</p>}
@@ -651,291 +694,288 @@ function WorkoutExerciseCard({
       )}
 
       {/* Progression Recommendation */}
-      {(progressionData[ex.id] || fetchingProgression.has(ex.id)) && (
-        <ProgressionRecommendationCard
-          analysis={progressionData[ex.id]}
-          loading={fetchingProgression.has(ex.id)}
-          onAccept={(rec) => {
-            // Fill the next incomplete set with recommendation
-            const nextSet = exercise.sets.find(s => !s.completed && !s.isWarmup);
-            if (nextSet) {
-              onWeightChange(exercise.id, nextSet.setNumber, rec.recommendedWeight);
-              onRepsChange(exercise.id, nextSet.setNumber, rec.recommendedReps);
-            }
-          }}
-          onModify={(weight, reps) => {
-            const nextSet = exercise.sets.find(s => !s.completed && !s.isWarmup);
-            if (nextSet) {
-              onWeightChange(exercise.id, nextSet.setNumber, weight);
-              onRepsChange(exercise.id, nextSet.setNumber, reps);
-            }
-          }}
-          onDismiss={() => {
-            // Remove from local state
-            setProgressionData((prev: Record<string, ProgressionAnalysis>) => {
-              const next = { ...prev };
-              delete next[ex.id];
-              return next;
-            });
-          }}
-        />
+      {live && progressionLoading && (
+        <div className="px-4 py-3 border-t border-border-primary bg-accent-blue-bg/10 flex items-center gap-2 text-accent-blue">
+          <div className="animate-spin rounded-full h-4 w-4 border-2 border-accent-blue border-t-transparent" />
+          <span className="text-xs font-medium">Loading recommendation...</span>
+        </div>
       )}
-
-      {/* Expand/Collapse Settings */}
-      {isEditing && (
-        <motion.div
-          initial={{ opacity: 0, height: 0 }}
-          animate={{ opacity: 1, height: 'auto' }}
-          exit={{ opacity: 0, height: 0 }}
-          className="p-4 border-t border-border-primary bg-bg-card/50 space-y-4"
-        >
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <div>
-              <label className="block text-xs text-text-muted mb-1">Default Rest (s)</label>
-              <Input type="number" value={90} readOnly className="text-center" />
-            </div>
-            <div>
-              <label className="block text-xs text-text-muted mb-1">Target RPE</label>
-              <Input type="number" value={8} readOnly className="text-center" />
-            </div>
-          </div>
-        </motion.div>
+      {live && progressionError && (
+        <div className="px-4 py-3 border-t border-border-primary text-xs text-accent-red">
+          Couldn&apos;t load progression recommendation: {progressionError}
+        </div>
+      )}
+      {progression && (
+        <ProgressionRecommendationCard
+          analysis={progression}
+          onApply={fillNextSet}
+          onDismiss={onDismissProgression}
+        />
       )}
     </Card>
   );
 }
 
 interface WorkoutSetRowProps {
-  set: WorkoutSet;
-  setIndex: number;
-  totalSets: number;
-  previousSet: WorkoutSet | undefined;
+  set: SessionSet;
+  canRemove: boolean;
+  previousSet: SessionSet | undefined;
   onComplete: (completed: boolean) => void;
-  onWeightChange: (weight: number) => void;
-  onRepsChange: (reps: number) => void;
-  onRIRChange: (rir: number) => void;
-  onRPEChange: (rpe: number) => void;
-  onToggleWarmup: (isWarmup: boolean) => void;
+  onSave: (data: SetPatch) => void;
   onRemove: () => void;
-  isLastSet: boolean;
-  restTimer: { remaining: number; total: number; active: boolean } | undefined;
-  activeRestTimer: boolean;
-  onStartRest: (seconds: number) => void;
 }
 
-function WorkoutSetRow({
-  set,
-  setIndex,
-  totalSets,
-  previousSet,
-  onComplete,
-  onWeightChange,
-  onRepsChange,
-  onRIRChange,
-  onRPEChange,
-  onToggleWarmup,
-  onRemove,
-  isLastSet,
-  restTimer,
-  activeRestTimer,
-}: WorkoutSetRowProps) {
-  const isWarmup = set.isWarmup;
+/**
+ * Weight/reps keep local text state; edits are debounced (400ms) and flushed on
+ * blur so typing never races the server. Empty/invalid input is not saved.
+ */
+function WorkoutSetRow({ set, canRemove, previousSet, onComplete, onSave, onRemove }: WorkoutSetRowProps) {
+  const [weight, setWeight] = useState(String(set.weight));
+  const [reps, setReps] = useState(String(set.reps));
+  const saver = useDebouncedSave<SetPatch>(onSave, 400);
+  const pendingPatch = useRef<SetPatch>({});
+  const focused = useRef(false);
+
+  useEffect(() => {
+    if (!focused.current && !saver.isPending()) setWeight(String(set.weight));
+  }, [set.weight, saver]);
+  useEffect(() => {
+    if (!focused.current && !saver.isPending()) setReps(String(set.reps));
+  }, [set.reps, saver]);
+
+  const queue = (patch: SetPatch) => {
+    pendingPatch.current = { ...pendingPatch.current, ...patch };
+    saver.schedule(pendingPatch.current);
+  };
+  const flush = () => {
+    saver.flush();
+    pendingPatch.current = {};
+  };
+
+  const weightNum = Number(weight);
+  const weightValid = weight.trim() !== '' && Number.isFinite(weightNum) && weightNum >= 0 && weightNum <= 2000;
+  const repsNum = Number(reps);
+  const repsValid = reps.trim() !== '' && Number.isInteger(repsNum) && repsNum >= 0 && repsNum <= 1000;
+
+  const onBlur = () => {
+    focused.current = false;
+    flush();
+    if (!weightValid) setWeight(String(set.weight));
+    if (!repsValid) setReps(String(set.reps));
+  };
 
   return (
-    <div className={cn('p-3 flex items-center gap-3', isWarmup && 'bg-amber-50/20', set.completed && 'bg-accent-green-bg/10')}>
-      {/* Set Number */}
+    <div className={cn('p-3 flex items-center gap-3', set.isWarmup && 'bg-amber-50/20', set.completed && 'bg-accent-green-bg/10')}>
       <div className="w-10 flex-shrink-0 text-center">
-        <span className={cn('text-sm font-mono font-bold', isWarmup ? 'text-amber-500' : 'text-text-primary')}>
-          {isWarmup ? 'W' : set.setNumber}
+        <span className={cn('text-sm font-mono font-bold', set.isWarmup ? 'text-amber-500' : 'text-text-primary')}>
+          {set.isWarmup ? 'W' : set.setNumber}
         </span>
       </div>
 
-      {/* Complete Checkbox */}
       <div className="w-10 flex-shrink-0">
         <label className="flex items-center justify-center">
           <input
             type="checkbox"
             checked={set.completed}
-            onChange={(e) => onComplete(e.target.checked)}
+            onChange={(e) => {
+              flush();
+              onComplete(e.target.checked);
+            }}
+            aria-label={`Set ${set.setNumber} done`}
             className="w-5 h-5 rounded border-border-primary text-accent-green focus:ring-accent-green cursor-pointer"
           />
         </label>
       </div>
 
-      {/* Weight */}
       <div className="w-24 flex-shrink-0">
         <Input
           type="number"
-          value={set.weight}
-          onChange={(e) => onWeightChange(parseFloat(e.target.value) || 0)}
+          inputMode="decimal"
+          value={weight}
+          onFocus={() => { focused.current = true; }}
+          onBlur={onBlur}
+          onChange={(e) => {
+            const v = e.target.value;
+            setWeight(v);
+            const n = Number(v);
+            if (v.trim() !== '' && Number.isFinite(n) && n >= 0 && n <= 2000) queue({ weight: n });
+          }}
           min={0}
           step={0.5}
-          max={500}
-          placeholder="Weight"
-          className="text-center text-lg font-mono"
-          disabled={set.completed}
+          aria-label={`Set ${set.setNumber} weight (kg)`}
+          className={cn('text-center text-lg font-mono', !weightValid && 'border-accent-red')}
         />
-        <p className="text-xs text-text-muted text-center">kg</p>
       </div>
 
-      {/* Reps */}
       <div className="w-20 flex-shrink-0">
         <Input
           type="number"
-          value={set.reps}
-          onChange={(e) => onRepsChange(parseInt(e.target.value) || 0)}
-          min={1}
-          max={100}
-          placeholder="Reps"
-          className="text-center text-lg font-mono"
-          disabled={set.completed}
+          inputMode="numeric"
+          value={reps}
+          onFocus={() => { focused.current = true; }}
+          onBlur={onBlur}
+          onChange={(e) => {
+            const v = e.target.value;
+            setReps(v);
+            const n = Number(v);
+            if (v.trim() !== '' && Number.isInteger(n) && n >= 0 && n <= 1000) queue({ reps: n });
+          }}
+          min={0}
+          step={1}
+          aria-label={`Set ${set.setNumber} reps`}
+          className={cn('text-center text-lg font-mono', !repsValid && 'border-accent-red')}
         />
-        <p className="text-xs text-text-muted text-center">reps</p>
       </div>
 
-      {/* Volume */}
-      <div className="w-24 flex-shrink-0 text-center">
-        <p className="text-sm font-mono font-bold text-text-secondary">
-          {(set.weight * set.reps).toFixed(1)}
-        </p>
-        <p className="text-xs text-text-muted">kg</p>
-      </div>
-
-      {/* RIR */}
       <div className="w-16 flex-shrink-0">
         <select
           value={set.rir ?? ''}
-          onChange={(e) => onRIRChange(e.target.value ? parseInt(e.target.value) : 0)}
-          disabled={set.completed}
+          onChange={(e) => onSave({ rir: e.target.value === '' ? null : parseInt(e.target.value) })}
+          aria-label={`Set ${set.setNumber} reps in reserve`}
           className="w-full px-2 py-1 bg-bg-tertiary border border-border-primary rounded-lg text-text-primary text-sm focus:outline-none focus:ring-2 focus:ring-accent-blue"
         >
-          <option value="">RIR</option>
+          <option value="">—</option>
           {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((r) => (
-            <option key={r} value={r}>{r === 0 ? 'Failure' : r}</option>
+            <option key={r} value={r}>{r === 0 ? '0 (fail)' : r}</option>
           ))}
         </select>
       </div>
 
-      {/* RPE */}
       <div className="w-16 flex-shrink-0">
         <select
           value={set.rpe ?? ''}
-          onChange={(e) => onRPEChange(e.target.value ? parseFloat(e.target.value) : 0)}
-          disabled={set.completed}
+          onChange={(e) => onSave({ rpe: e.target.value === '' ? null : parseFloat(e.target.value) })}
+          aria-label={`Set ${set.setNumber} RPE`}
           className="w-full px-2 py-1 bg-bg-tertiary border border-border-primary rounded-lg text-text-primary text-sm focus:outline-none focus:ring-2 focus:ring-accent-blue"
         >
-          <option value="">RPE</option>
-          {[6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10].map((r) => (
+          <option value="">—</option>
+          {[5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10].map((r) => (
             <option key={r} value={r}>{r}</option>
           ))}
         </select>
       </div>
 
-      {/* Warmup Toggle */}
       <div className="w-12 flex-shrink-0">
         <label className="flex items-center justify-center">
           <input
             type="checkbox"
-            checked={isWarmup}
-            onChange={(e) => onToggleWarmup(e.target.checked)}
+            checked={set.isWarmup}
+            onChange={(e) => onSave({ isWarmup: e.target.checked })}
             className="w-4 h-4 rounded border-border-primary text-amber-500 focus:ring-amber-500 cursor-pointer"
             title="Warmup set"
+            aria-label={`Set ${set.setNumber} is a warmup`}
           />
         </label>
       </div>
 
-      {/* Previous Performance Quick-fill */}
       {previousSet && !set.completed && (
         <Button
           variant="ghost"
           size="icon"
           onClick={() => {
-            onWeightChange(previousSet.weight);
-            onRepsChange(previousSet.reps);
-            if (previousSet.rir !== null) onRIRChange(previousSet.rir);
-            if (previousSet.rpe !== null) onRPEChange(previousSet.rpe);
+            flush();
+            setWeight(String(previousSet.weight));
+            setReps(String(previousSet.reps));
+            onSave({ weight: previousSet.weight, reps: previousSet.reps, rir: previousSet.rir, rpe: previousSet.rpe });
           }}
           className="text-accent-purple hover:bg-accent-purple-bg/10"
-          title="Use previous performance"
+          title={`Use previous: ${previousSet.weight}kg × ${previousSet.reps}`}
+          aria-label="Copy previous performance into this set"
         >
-          <RotateCw className="w-4 h-4" />
+          <History className="w-4 h-4" />
         </Button>
       )}
 
-      {/* Remove Set */}
-      {!isWarmup && totalSets > 1 && (
-        <Button variant="ghost" size="icon" onClick={onRemove} className="text-text-muted hover:text-accent-red">
+      {canRemove && (
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => { flush(); onRemove(); }}
+          className="text-text-muted hover:text-accent-red"
+          title="Remove set"
+          aria-label={`Remove set ${set.setNumber}`}
+        >
           <Minus className="w-4 h-4" />
         </Button>
-      )}
-
-      {/* Active Rest Timer Inline */}
-      {activeRestTimer && restTimer && (
-        <div className="ml-auto flex items-center gap-2 px-2 py-1 bg-accent-blue-bg/20 rounded-lg">
-          <Clock className="w-4 h-4 text-accent-blue animate-pulse" />
-          <span className="font-mono text-sm text-accent-blue">{formatTime(restTimer.remaining)}</span>
-        </div>
       )}
     </div>
   );
 }
 
-interface ExerciseSelectorModalProps {
-  isOpen: boolean;
-  onClose: () => void;
-  onSelect: (exerciseId: string) => void;
-  excludeIds: string[];
+interface ExerciseOption {
+  id: string;
+  name: string;
+  category: string;
+  equipment: string | null;
 }
 
-function ExerciseSelectorModal({ isOpen, onClose, onSelect, excludeIds }: ExerciseSelectorModalProps) {
+interface ExerciseSelectorModalProps {
+  title: string;
+  initialCategory: string;
+  excludeIds: string[];
+  onClose: () => void;
+  onSelect: (exerciseId: string) => Promise<boolean>;
+}
+
+/** Searches the real exercise library (/api/exercises/search). */
+export function ExerciseSelectorModal({ title, initialCategory, excludeIds, onClose, onSelect }: ExerciseSelectorModalProps) {
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('all');
+  const [selectedCategory, setSelectedCategory] = useState(initialCategory);
+  const [results, setResults] = useState<ExerciseOption[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [selecting, setSelecting] = useState<string | null>(null);
 
-  // This would normally fetch from API - using placeholder for now
-  const availableExercises = [
-    { id: '1', name: 'Bench Press', category: 'chest', equipment: 'barbell' },
-    { id: '2', name: 'Incline Dumbbell Press', category: 'chest', equipment: 'dumbbell' },
-    { id: '3', name: 'Pull-ups', category: 'back', equipment: 'bodyweight' },
-    { id: '4', name: 'Barbell Row', category: 'back', equipment: 'barbell' },
-    { id: '5', name: 'Squat', category: 'legs', equipment: 'barbell' },
-    { id: '6', name: 'Romanian Deadlift', category: 'legs', equipment: 'barbell' },
-    { id: '7', name: 'Overhead Press', category: 'shoulders', equipment: 'barbell' },
-    { id: '8', name: 'Lateral Raise', category: 'shoulders', equipment: 'dumbbell' },
-    { id: '9', name: 'Bicep Curl', category: 'arms', equipment: 'dumbbell' },
-    { id: '10', name: 'Tricep Pushdown', category: 'arms', equipment: 'cable' },
-  ].filter(e => !excludeIds.includes(e.id));
+  useEffect(() => {
+    const controller = new AbortController();
+    const t = setTimeout(async () => {
+      setLoading(true);
+      setLoadError(null);
+      try {
+        const params = new URLSearchParams({ q: searchQuery.trim(), limit: '200' });
+        if (selectedCategory !== 'all') params.set('category', selectedCategory);
+        const res = await fetch(`/api/exercises/search?${params}`, { signal: controller.signal });
+        const data = await res.json().catch(() => null);
+        if (!res.ok) throw new Error(data?.error || `Request failed (${res.status})`);
+        setResults(data);
+      } catch (e) {
+        if ((e as Error).name !== 'AbortError') setLoadError((e as Error).message);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }, 250);
+    return () => {
+      clearTimeout(t);
+      controller.abort();
+    };
+  }, [searchQuery, selectedCategory]);
 
-  const filtered = availableExercises.filter(ex => {
-    const matchesSearch = ex.name.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesCategory = selectedCategory === 'all' || ex.category === selectedCategory;
-    return matchesSearch && matchesCategory;
-  });
-
-  if (!isOpen) return null;
+  const visible = results.filter(e => !excludeIds.includes(e.id));
 
   return (
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
       className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
       onClick={onClose}
     >
       <motion.div
         initial={{ opacity: 0, scale: 0.95, y: 20 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.95, y: 20 }}
         className="bg-bg-primary border border-border-primary rounded-2xl max-w-2xl w-full max-h-[80vh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-label={title}
       >
         <div className="sticky top-0 z-10 bg-bg-primary border-b border-border-primary p-4 flex flex-col sm:flex-row sm:items-center gap-4">
-          <h2 className="text-xl font-bold text-text-primary">Add Exercise</h2>
+          <h2 className="text-xl font-bold text-text-primary">{title}</h2>
           <div className="relative flex-1 max-w-md">
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search exercises..."
+              autoFocus
               className="w-full pl-10 pr-4 py-2 bg-bg-tertiary border border-border-primary rounded-xl text-text-primary focus:outline-none focus:ring-2 focus:ring-accent-blue"
             />
             <svg className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-text-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -951,28 +991,44 @@ function ExerciseSelectorModal({ isOpen, onClose, onSelect, excludeIds }: Exerci
               <option key={cat} value={cat}>{cat === 'all' ? 'All' : cat.charAt(0).toUpperCase() + cat.slice(1)}</option>
             ))}
           </select>
+          <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close">
+            <X className="w-5 h-5" />
+          </Button>
         </div>
         <div className="flex-1 overflow-y-auto p-4">
-          {filtered.length === 0 ? (
+          {loadError ? (
+            <div className="text-center py-12 text-accent-red text-sm">Couldn&apos;t load exercises: {loadError}</div>
+          ) : loading && visible.length === 0 ? (
+            <div className="text-center py-12 text-text-muted text-sm">Loading exercises…</div>
+          ) : visible.length === 0 ? (
             <div className="text-center py-12">
               <p className="text-text-secondary">No exercises found</p>
             </div>
           ) : (
             <div className="space-y-2">
-              {filtered.map((ex) => (
+              {visible.map((ex) => (
                 <button
                   key={ex.id}
-                  onClick={() => onSelect(ex.id)}
-                  className="w-full p-3 rounded-xl border border-border-primary hover:border-accent-blue/50 hover:bg-accent-blue-bg/10 transition-all text-left flex items-center gap-3"
+                  disabled={selecting !== null}
+                  onClick={async () => {
+                    setSelecting(ex.id);
+                    const ok = await onSelect(ex.id);
+                    if (!ok) setSelecting(null);
+                  }}
+                  className="w-full p-3 rounded-xl border border-border-primary hover:border-accent-blue/50 hover:bg-accent-blue-bg/10 transition-all text-left flex items-center gap-3 disabled:opacity-60"
                 >
                   <div className="w-10 h-10 rounded-xl bg-bg-tertiary flex items-center justify-center flex-shrink-0">
                     <Dumbbell className="w-5 h-5 text-text-muted" />
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="font-medium text-text-primary">{ex.name}</p>
-                    <p className="text-xs text-text-muted capitalize">{ex.category} • {ex.equipment}</p>
+                    <p className="text-xs text-text-muted capitalize">{ex.category} • {ex.equipment ?? 'bodyweight'}</p>
                   </div>
-                  <Plus className="w-5 h-5 text-text-muted" />
+                  {selecting === ex.id ? (
+                    <div className="animate-spin rounded-full h-4 w-4 border-2 border-accent-blue border-t-transparent" />
+                  ) : (
+                    <Plus className="w-5 h-5 text-text-muted" />
+                  )}
                 </button>
               ))}
             </div>
@@ -983,80 +1039,41 @@ function ExerciseSelectorModal({ isOpen, onClose, onSelect, excludeIds }: Exerci
   );
 }
 
-function formatTime(seconds: number) {
-  const mins = Math.floor(seconds / 60);
-  const secs = seconds % 60;
-  return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
-}
-// Progression Recommendation Card Component
 interface ProgressionRecommendationCardProps {
-  analysis: ProgressionAnalysis | undefined;
-  loading: boolean;
-  onAccept: (rec: ProgressionRecommendation) => void;
-  onModify: (weight: number, reps: number) => void;
+  analysis: ProgressionAnalysis;
+  onApply: (weight: number, reps: number) => void;
   onDismiss: () => void;
 }
 
-function ProgressionRecommendationCard({ analysis, loading, onAccept, onModify, onDismiss }: ProgressionRecommendationCardProps) {
-  if (loading || !analysis) {
-    return (
-      <motion.div
-        initial={{ opacity: 0, height: 0 }}
-        animate={{ opacity: 1, height: 'auto' }}
-        className="px-4 py-3 border-t border-border-primary bg-accent-blue-bg/10"
-      >
-        <div className="flex items-center gap-2 text-accent-blue">
-          <div className="animate-spin rounded-full h-4 w-4 border-2 border-accent-blue border-t-transparent" />
-          <span className="text-xs font-medium">Loading recommendation...</span>
-        </div>
-      </motion.div>
-    );
-  }
-
-  const { recommendation, currentWeight, currentReps, targetRepMin, targetRepMax, consistencyScore, avgRIRLastSession, avgRPELastSession } = analysis;
-
-  const actionColors: Record<string, { bg: string; text: string; icon: string }> = {
-    increase_weight: { bg: 'bg-accent-green-bg/20', text: 'text-accent-green', icon: '📈' },
-    increase_reps: { bg: 'bg-accent-blue-bg/20', text: 'text-accent-blue', icon: '🔁' },
-    maintain: { bg: 'bg-accent-gray-bg/20', text: 'text-accent-gray', icon: '➡️' },
-    deload: { bg: 'bg-accent-red-bg/20', text: 'text-accent-red', icon: '🔻' },
-    reduce_volume: { bg: 'bg-accent-orange-bg/20', text: 'text-accent-orange', icon: '📉' },
-  };
-
-  const statusColors: Record<string, { bg: string; text: string }> = {
-    needs_more_reps: { bg: 'bg-accent-blue-bg/20', text: 'text-accent-blue' },
-    ready_for_weight: { bg: 'bg-accent-green-bg/20', text: 'text-accent-green' },
-    progressing_well: { bg: 'bg-accent-green-bg/10', text: 'text-accent-green' },
-    stalled: { bg: 'bg-accent-orange-bg/20', text: 'text-accent-orange' },
-    regressing: { bg: 'bg-accent-red-bg/20', text: 'text-accent-red' },
-  };
-
-  const actionConfig = actionColors[recommendation.action] || actionColors.maintain;
-  const statusConfig = statusColors[recommendation.progressionStatus] || statusColors.progressing_well;
-
-  const [modifiedWeight, setModifiedWeight] = useState(recommendation.recommendedWeight);
-  const [modifiedReps, setModifiedReps] = useState(recommendation.recommendedReps);
+function ProgressionRecommendationCard({ analysis, onApply, onDismiss }: ProgressionRecommendationCardProps) {
+  const { recommendation, currentWeight, targetRepMin, targetRepMax } = analysis;
+  const [modifiedWeight, setModifiedWeight] = useState(String(recommendation.recommendedWeight));
+  const [modifiedReps, setModifiedReps] = useState(String(recommendation.recommendedReps));
   const [showModify, setShowModify] = useState(false);
 
+  const actionColors: Record<ProgressionRecommendation['action'], { bg: string; text: string }> = {
+    increase_weight: { bg: 'bg-accent-green-bg/20', text: 'text-accent-green' },
+    increase_reps: { bg: 'bg-accent-blue-bg/20', text: 'text-accent-blue' },
+    maintain: { bg: 'bg-bg-tertiary/40', text: 'text-text-secondary' },
+    deload: { bg: 'bg-accent-red-bg/20', text: 'text-accent-red' },
+    reduce_volume: { bg: 'bg-accent-orange-bg/20', text: 'text-accent-orange' },
+  };
+  const actionConfig = actionColors[recommendation.action] ?? actionColors.maintain;
+
+  const mw = Number(modifiedWeight);
+  const mr = Number(modifiedReps);
+  const modifiedValid = modifiedWeight.trim() !== '' && Number.isFinite(mw) && mw >= 0 && Number.isInteger(mr) && mr >= 0 && modifiedReps.trim() !== '';
+
   return (
-    <motion.div
-      initial={{ opacity: 0, height: 0 }}
-      animate={{ opacity: 1, height: 'auto' }}
-      exit={{ opacity: 0, height: 0 }}
-      className={`px-4 py-3 border-t border-border-primary ${actionConfig.bg} relative`}
-    >
-      {/* Header */}
+    <div className={`px-4 py-3 border-t border-border-primary ${actionConfig.bg}`}>
       <div className="flex items-start gap-3">
-        <div className="w-8 h-8 rounded-lg flex items-center justify-center text-lg flex-shrink-0">
-          {actionConfig.icon}
-        </div>
         <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <span className={`text-xs font-bold uppercase tracking-wide ${actionConfig.text}`}>
-              {recommendation.action.replace('_', ' ')}
+              {recommendation.action.replace(/_/g, ' ')}
             </span>
-            <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${statusConfig.bg} ${statusConfig.text}`}>
-              {recommendation.progressionStatus.replace('_', ' ')}
+            <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-bg-tertiary text-text-muted">
+              {recommendation.progressionStatus.replace(/_/g, ' ')}
             </span>
             <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-bg-tertiary text-text-muted">
               {Math.round(recommendation.confidence * 100)}% confidence
@@ -1064,161 +1081,80 @@ function ProgressionRecommendationCard({ analysis, loading, onAccept, onModify, 
           </div>
           <p className="text-sm text-text-secondary mt-1">{recommendation.reason}</p>
         </div>
-        <Button variant="ghost" size="icon" onClick={onDismiss} className="text-text-muted hover:text-accent-red">
+        <Button variant="ghost" size="icon" onClick={onDismiss} className="text-text-muted hover:text-accent-red" aria-label="Dismiss recommendation">
           <X className="w-4 h-4" />
         </Button>
       </div>
 
-      {/* Recommendation Details */}
       <div className="mt-3 grid grid-cols-3 gap-3 text-center">
         <div className="p-3 bg-bg-primary rounded-xl border border-border-primary">
           <p className="text-xs text-text-muted mb-1">Weight</p>
-          <p className="font-mono font-bold text-lg text-text-primary">
-            {showModify ? (
-              <Input
-                type="number"
-                value={modifiedWeight}
-                onChange={(e) => setModifiedWeight(parseFloat(e.target.value) || 0)}
-                step={0.5}
-                min={0}
-                className="w-20 text-center bg-transparent border-none focus:ring-0 text-text-primary"
-              />
-            ) : (
-              <span className={cn('text-accent-green', recommendation.recommendedWeight !== currentWeight && 'font-bold')}>
-                {recommendation.recommendedWeight.toFixed(1)}kg
-              </span>
-            )}
-          </p>
-          {recommendation.recommendedWeight !== currentWeight && !showModify && (
+          <p className="font-mono font-bold text-lg text-accent-green">{recommendation.recommendedWeight.toFixed(1)}kg</p>
+          {recommendation.recommendedWeight !== currentWeight && (
             <p className="text-xs text-text-muted mt-1">
               {recommendation.recommendedWeight > currentWeight ? '+' : ''}
               {(recommendation.recommendedWeight - currentWeight).toFixed(1)}kg
             </p>
           )}
         </div>
-
         <div className="p-3 bg-bg-primary rounded-xl border border-border-primary">
           <p className="text-xs text-text-muted mb-1">Reps</p>
-          <p className="font-mono font-bold text-lg text-text-primary">
-            {showModify ? (
-              <Input
-                type="number"
-                value={modifiedReps}
-                onChange={(e) => setModifiedReps(parseInt(e.target.value) || 0)}
-                min={1}
-                max={50}
-                className="w-16 text-center bg-transparent border-none focus:ring-0 text-text-primary"
-              />
-            ) : (
-              <span className={cn('text-accent-blue', recommendation.recommendedReps !== currentReps && 'font-bold')}>
-                {recommendation.recommendedReps}
-              </span>
-            )}
-          </p>
+          <p className="font-mono font-bold text-lg text-accent-blue">{recommendation.recommendedReps}</p>
           <p className="text-xs text-text-muted">Target: {targetRepMin}–{targetRepMax}</p>
         </div>
-
         <div className="p-3 bg-bg-primary rounded-xl border border-border-primary">
           <p className="text-xs text-text-muted mb-1">Sets</p>
           <p className="font-mono font-bold text-lg text-text-primary">{recommendation.recommendedSets}</p>
           {recommendation.previousPerformance && (
             <p className="text-xs text-text-muted mt-1">
               Last: {recommendation.previousPerformance.weight}kg × {recommendation.previousPerformance.reps}
+              {' '}({new Date(recommendation.previousPerformance.date).toLocaleDateString()})
             </p>
           )}
         </div>
       </div>
 
-      {/* Previous Performance Context */}
-      {recommendation.previousPerformance && (
-        <div className="mt-3 p-3 bg-bg-primary rounded-xl border border-border-primary">
-          <p className="text-xs font-medium text-text-muted mb-2 flex items-center gap-1">
-            <Clock className="w-3 h-3" />
-            Previous Session: {new Date(recommendation.previousPerformance.date).toLocaleDateString()}
-          </p>
-          <div className="flex flex-wrap gap-4 text-xs">
-            <span className="text-text-secondary">Weight: <span className="font-mono font-bold text-text-primary">{recommendation.previousPerformance.weight}kg</span></span>
-            <span className="text-text-secondary">Reps: <span className="font-mono font-bold text-text-primary">{recommendation.previousPerformance.reps}</span></span>
-            {recommendation.previousPerformance.rir !== null && (
-              <span className="text-accent-orange">RIR: {recommendation.previousPerformance.rir}</span>
-            )}
-            {recommendation.previousPerformance.rpe !== null && (
-              <span className="text-accent-blue">RPE: {recommendation.previousPerformance.rpe}</span>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Action Buttons */}
       <div className="mt-3 flex gap-2">
         <Button
           variant="primary"
           className="flex-1"
-          onClick={() => onAccept(recommendation)}
+          onClick={() => onApply(recommendation.recommendedWeight, recommendation.recommendedReps)}
+          title="Fill the next unfinished working set"
         >
           <Check className="w-4 h-4 mr-1" />
-          Accept Recommendation
+          Use for next set
         </Button>
-        <Button
-          variant="secondary"
-          onClick={() => setShowModify(!showModify)}
-          className="flex-1"
-        >
-          {showModify ? (
-            <>
-              <Check className="w-4 h-4 mr-1" />
-              Apply Modified
-            </>
-          ) : (
-            <>
-              <Settings className="w-4 h-4 mr-1" />
-              Modify
-            </>
-          )}
+        <Button variant="secondary" onClick={() => setShowModify(!showModify)} className="flex-1">
+          {showModify ? 'Cancel' : 'Modify'}
         </Button>
       </div>
 
-      {/* Modify Controls */}
       {showModify && (
-        <motion.div
-          initial={{ opacity: 0, height: 0 }}
-          animate={{ opacity: 1, height: 'auto' }}
-          className="mt-3 p-3 bg-bg-primary rounded-xl border border-accent-blue/30 space-y-2"
-        >
+        <div className="mt-3 p-3 bg-bg-primary rounded-xl border border-accent-blue/30 space-y-2">
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs text-text-muted mb-1">Weight (kg)</label>
-              <Input
-                type="number"
-                value={modifiedWeight}
-                onChange={(e) => setModifiedWeight(parseFloat(e.target.value) || 0)}
-                step={0.5}
-                min={0}
-                className="w-full"
-              />
+              <Input type="number" value={modifiedWeight} onChange={(e) => setModifiedWeight(e.target.value)} step={0.5} min={0} className="w-full" />
             </div>
             <div>
               <label className="block text-xs text-text-muted mb-1">Reps</label>
-              <Input
-                type="number"
-                value={modifiedReps}
-                onChange={(e) => setModifiedReps(parseInt(e.target.value) || 0)}
-                min={1}
-                max={50}
-                className="w-full"
-              />
+              <Input type="number" value={modifiedReps} onChange={(e) => setModifiedReps(e.target.value)} min={0} step={1} className="w-full" />
             </div>
           </div>
           <Button
             variant="primary"
             size="sm"
             className="w-full"
-            onClick={() => onModify(modifiedWeight, modifiedReps)}
+            disabled={!modifiedValid}
+            onClick={() => {
+              onApply(mw, mr);
+              setShowModify(false);
+            }}
           >
-            Apply Modified Values
+            Apply to next set
           </Button>
-        </motion.div>
+        </div>
       )}
-    </motion.div>
+    </div>
   );
 }

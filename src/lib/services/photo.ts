@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import type { Prisma } from '@prisma/client';
+import { toDateKey } from '@/lib/dates';
 
 export const photoService = {
   async getAll(profileId: string, options?: {
@@ -108,7 +109,7 @@ export const photoService = {
     // Group by date
     const grouped: Record<string, typeof photos> = {};
     for (const photo of photos) {
-      const dateKey = photo.date.toISOString().split('T')[0];
+      const dateKey = toDateKey(photo.date);
       if (!grouped[dateKey]) grouped[dateKey] = [];
       grouped[dateKey].push(photo);
     }

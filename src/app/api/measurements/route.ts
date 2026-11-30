@@ -1,51 +1,65 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withProfile } from '@/lib/api-utils';
-import { measurementService } from '@/lib/services';
-import { prisma } from '@/lib/prisma';
+import { measurementService, parseMeasurementInput } from '@/lib/services/measurement';
+import { parseDateKey, startOfLocalDay, endOfLocalDay } from '@/lib/dates';
+
+function parseRange(searchParams: URLSearchParams) {
+  const s = searchParams.get('startDate');
+  const e = searchParams.get('endDate');
+  const start = s ? parseDateKey(s) : null;
+  const end = e ? parseDateKey(e) : null;
+  return {
+    startDate: start ? startOfLocalDay(start) : undefined,
+    endDate: end ? endOfLocalDay(end) : undefined,
+  };
+}
+
+function parsePositiveInt(value: string | null, fallback: number | undefined, max: number) {
+  if (value === null) return fallback;
+  const n = parseInt(value, 10);
+  if (!Number.isFinite(n) || n <= 0) return fallback;
+  return Math.min(n, max);
+}
 
 export async function GET(request: NextRequest) {
   return withProfile(request, async (profileId) => {
     const { searchParams } = new URL(request.url);
-    const limit = searchParams.get('limit') ? parseInt(searchParams.get('limit')!) : undefined;
-    const startDate = searchParams.get('startDate');
-    const endDate = searchParams.get('endDate');
+    const limit = parsePositiveInt(searchParams.get('limit'), undefined, 1000);
+    const { startDate, endDate } = parseRange(searchParams);
     const stats = searchParams.get('stats');
-    const type = searchParams.get('type'); // weight, bodyFat
+    const type = searchParams.get('type'); // rollingAvg
 
     if (stats === 'weight') {
-      const data = await measurementService.getWeightStats(profileId, startDate ? new Date(startDate) : undefined, endDate ? new Date(endDate) : undefined);
-      return NextResponse.json(data);
+      return NextResponse.json(await measurementService.getWeightStats(profileId, startDate, endDate));
     }
 
     if (stats === 'bodyFat') {
-      const data = await measurementService.getBodyFatStats(profileId, startDate ? new Date(startDate) : undefined, endDate ? new Date(endDate) : undefined);
-      return NextResponse.json(data);
+      return NextResponse.json(await measurementService.getBodyFatStats(profileId, startDate, endDate));
     }
 
     if (type === 'rollingAvg') {
-      const days = searchParams.get('days') ? parseInt(searchParams.get('days')!) : 7;
+      const days = parsePositiveInt(searchParams.get('days'), 7, 365)!;
       const data = await measurementService.getWeightRollingAverage(profileId, days);
       return NextResponse.json({ rollingAvg: data });
     }
 
-    const measurements = await measurementService.getAll(profileId, {
-      take: limit,
-      startDate: startDate ? new Date(startDate) : undefined,
-      endDate: endDate ? new Date(endDate) : undefined,
-    });
+    // Newest first.
+    const measurements = await measurementService.getAll(profileId, { take: limit, startDate, endDate });
     return NextResponse.json(measurements);
   });
 }
 
 export async function POST(request: NextRequest) {
   return withProfile(request, async (profileId) => {
+    let body: unknown;
     try {
-      const body = await request.json();
-      const measurement = await measurementService.create(profileId, body);
-      return NextResponse.json(measurement, { status: 201 });
-    } catch (error) {
-      console.error('Error creating measurement:', error);
-      return NextResponse.json({ error: 'Failed to create measurement' }, { status: 500 });
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
     }
+    const parsed = parseMeasurementInput(body, false);
+    if ('error' in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
+    const measurement = await measurementService.create(profileId, parsed.data);
+    return NextResponse.json(measurement, { status: 201 });
   });
 }

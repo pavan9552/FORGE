@@ -28,23 +28,23 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
     },
     ref
   ) => {
-    const baseStyles = 'inline-flex items-center justify-center gap-2 font-medium transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-bg-primary disabled:opacity-50 disabled:cursor-not-allowed';
+    const baseStyles = 'inline-flex shrink-0 select-none items-center justify-center gap-2 whitespace-nowrap font-medium transition-[background-color,border-color,color,opacity,transform] duration-150 active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-bg-primary disabled:pointer-events-none disabled:opacity-45';
 
     const variantStyles = {
       primary: 'bg-accent-green text-text-inverse hover:bg-accent-green-light active:bg-accent-green-dark focus-visible:ring-accent-green',
       secondary: 'bg-bg-tertiary text-text-primary border border-border-primary hover:bg-bg-card-hover hover:border-border-secondary focus-visible:ring-border-primary',
       ghost: 'text-text-secondary hover:text-text-primary hover:bg-bg-tertiary focus-visible:ring-border-primary',
       danger: 'bg-accent-red text-white hover:bg-accent-red-light active:bg-accent-red-dark focus-visible:ring-accent-red',
-      outline: 'border-2 border-border-secondary text-text-primary hover:border-border-focus hover:bg-bg-tertiary focus-visible:ring-border-primary',
+      outline: 'border border-border-secondary text-text-primary hover:border-text-muted hover:bg-white/[0.04] focus-visible:ring-border-secondary',
       default: 'bg-accent-blue text-white hover:bg-accent-blue/90 active:bg-accent-blue-dark focus-visible:ring-accent-blue',
     };
 
     const sizeStyles = {
-      sm: 'px-3 py-1.5 rounded-md text-sm',
-      md: 'px-5 py-2.5 rounded-lg text-base',
-      lg: 'px-6 py-3 rounded-xl text-lg',
-      xl: 'px-8 py-4 rounded-2xl text-xl',
-      icon: 'p-2 rounded-lg',
+      sm: 'h-8 px-3 rounded-lg text-[13px]',
+      md: 'h-10 px-4 rounded-lg text-[14px]',
+      lg: 'h-11 px-5 rounded-xl text-[15px]',
+      xl: 'h-12 px-6 rounded-xl text-base',
+      icon: 'h-9 w-9 rounded-lg',
     };
 
     return (

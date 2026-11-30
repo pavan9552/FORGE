@@ -2,22 +2,60 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
-import { Image, Plus, Calendar, Search, Filter, ChevronDown, ChevronUp, RotateCcw, Trash2, Download, Eye, Grid, Layout, TrendingUp, Camera, Upload, X, RefreshCw, Save } from 'lucide-react';
+import { Image, Plus, Calendar, Search, Filter, ChevronLeft, ChevronRight, RotateCcw, Trash2, Download, Eye, Grid, Layout, TrendingUp, Camera, Upload, X, RefreshCw, Save } from 'lucide-react';
 import { Card, CardContent, CardHeader } from '@/components/ui';
 import { Button } from '@/components/ui';
 import { Badge } from '@/components/ui';
 import { Input } from '@/components/ui';
 import { cn, formatDate } from '@/lib/utils';
+import { toDateKey, parseDateKey } from '@/lib/dates';
 
 interface ProgressPhoto {
   id: string;
   type: string;
   date: string;
   label: string;
-  notes: string;
+  notes: string | null;
   tags: string | string[];
   url: string;
-  thumbnailUrl?: string;
+  thumbnailUrl?: string | null;
+  width?: number | null;
+  height?: number | null;
+  weight?: number | null;
+  bodyFat?: number | null;
+}
+
+const ALLOWED_MIME = ['image/jpeg', 'image/png', 'image/webp'];
+const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
+
+async function readErrorMessage(res: Response, fallback: string) {
+  try {
+    const data = await res.json();
+    if (data && typeof data.error === 'string') return data.error;
+  } catch {
+    // non-JSON error body
+  }
+  return `${fallback} (HTTP ${res.status})`;
+}
+
+function getImageSize(file: File): Promise<{ width: number; height: number } | null> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const img = new window.Image();
+    img.onload = () => {
+      resolve(img.naturalWidth && img.naturalHeight ? { width: img.naturalWidth, height: img.naturalHeight } : null);
+      URL.revokeObjectURL(url);
+    };
+    img.onerror = () => {
+      resolve(null);
+      URL.revokeObjectURL(url);
+    };
+    img.src = url;
+  });
+}
+
+function splitTags(tags: string | string[]) {
+  return (typeof tags === 'string' ? tags.split(',') : tags).map(t => t.trim()).filter(Boolean);
 }
 
 const photoTypes = ['All', 'Front', 'Side', 'Back', 'Progress', 'Custom'];
@@ -89,7 +127,7 @@ function PhotoCard({ photo, index, onDelete, onView }: { photo: ProgressPhoto; i
               <h3 className="font-bold text-text-primary">{photo.label}</h3>
               {photo.notes && <p className="mt-1 text-sm text-text-secondary">{photo.notes}</p>}
               <div className="mt-2 flex flex-wrap gap-1">
-            {(typeof photo.tags === 'string' ? photo.tags.split(',').map(t => t.trim()) : photo.tags).map((tag: string) => (
+            {splitTags(photo.tags).map((tag: string) => (
               <Badge key={tag} variant="gray" size="xs">{tag}</Badge>
             ))}
           </div>
@@ -146,9 +184,18 @@ function PhotoModal({ photo, onClose }: { photo: ProgressPhoto | null; onClose: 
               </Button>
             </div>
           </div>
+          {(photo.weight != null || photo.bodyFat != null || (photo.width && photo.height)) && (
+            <p className="text-sm text-text-muted mb-2">
+              {[
+                photo.weight != null ? `${photo.weight} kg` : null,
+                photo.bodyFat != null ? `${photo.bodyFat}% body fat` : null,
+                photo.width && photo.height ? `${photo.width}×${photo.height}px` : null,
+              ].filter(Boolean).join(' • ')}
+            </p>
+          )}
           {photo.notes && <p className="text-text-secondary mb-4">{photo.notes}</p>}
           <div className="flex flex-wrap gap-1">
-            {(typeof photo.tags === 'string' ? photo.tags.split(',').map(t => t.trim()) : photo.tags).map((tag: string) => (
+            {splitTags(photo.tags).map((tag: string) => (
               <Badge key={tag} variant="gray" size="sm">{tag}</Badge>
             ))}
           </div>
@@ -158,19 +205,30 @@ function PhotoModal({ photo, onClose }: { photo: ProgressPhoto | null; onClose: 
   );
 }
 
-function UploadModal({ isOpen, onClose, onUpload }: { isOpen: boolean; onClose: () => void; onUpload: (files: FileList, type: string, label: string, notes: string, tags: string) => void }) {
+function UploadModal({ isOpen, onClose, onUpload }: { isOpen: boolean; onClose: () => void; onUpload: (files: File[], type: string, label: string, notes: string, tags: string, date: string) => Promise<void> }) {
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [photoType, setPhotoType] = useState('front');
   const [label, setLabel] = useState('');
   const [notes, setNotes] = useState('');
   const [tags, setTags] = useState('');
+  const [photoDate, setPhotoDate] = useState(toDateKey());
   const [isUploading, setIsUploading] = useState(false);
   const [previewUrls, setPreviewUrls] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraStreamRef = useRef<MediaStream | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [showCamera, setShowCamera] = useState(false);
-  const [capturedImage, setCapturedImage] = useState<string | null>(null);
+  const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
+  const previewUrlsRef = useRef<string[]>([]);
+  previewUrlsRef.current = previewUrls;
+
+  const stopCamera = () => {
+    if (cameraStreamRef.current) {
+      cameraStreamRef.current.getTracks().forEach(track => track.stop());
+      cameraStreamRef.current = null;
+    }
+    setCameraStream(null);
+  };
 
   useEffect(() => {
     if (isOpen) {
@@ -181,25 +239,44 @@ function UploadModal({ isOpen, onClose, onUpload }: { isOpen: boolean; onClose: 
       setLabel('');
       setNotes('');
       setTags('');
-      setShowCamera(false);
-      setCapturedImage(null);
+      setPhotoDate(toDateKey());
+      setError(null);
     } else {
-      // Clean up camera stream
-      if (cameraStreamRef.current) {
-        cameraStreamRef.current.getTracks().forEach(track => track.stop());
-        cameraStreamRef.current = null;
-      }
-      // Revoke preview URLs
-      previewUrls.forEach(url => URL.revokeObjectURL(url));
+      stopCamera();
+      previewUrlsRef.current.forEach(url => URL.revokeObjectURL(url));
     }
   }, [isOpen]);
 
-  const handleFileSelect = (files: FileList) => {
+  // Stop the camera if the component unmounts.
+  useEffect(() => () => {
+    cameraStreamRef.current?.getTracks().forEach(track => track.stop());
+  }, []);
+
+  // Attach the stream only once the <video> element has been mounted.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!cameraStream || !video) return;
+    video.srcObject = cameraStream;
+    video.play().catch(err => setError(`Could not start camera preview: ${err instanceof Error ? err.message : String(err)}`));
+    return () => {
+      video.srcObject = null;
+    };
+  }, [cameraStream]);
+
+  const handleFileSelect = (files: FileList | File[]) => {
     const newFiles = Array.from(files);
-    const validFiles = newFiles.filter(f => f.type.startsWith('image/'));
-    const allFiles = [...selectedFiles, ...validFiles].slice(0, 10);
-    setSelectedFiles(allFiles);
-    setPreviewUrls(prev => [...prev, ...validFiles.map(f => URL.createObjectURL(f))].slice(0, 10));
+    const rejected: string[] = [];
+    const validFiles = newFiles.filter(f => {
+      if (!ALLOWED_MIME.includes(f.type)) { rejected.push(`${f.name} (only JPEG, PNG, WebP)`); return false; }
+      if (f.size > MAX_PHOTO_BYTES) { rejected.push(`${f.name} (over 15MB)`); return false; }
+      return true;
+    });
+    const room = Math.max(0, 10 - selectedFiles.length);
+    const accepted = validFiles.slice(0, room);
+    if (validFiles.length > room) rejected.push(`${validFiles.length - room} file(s) over the 10-photo limit`);
+    setError(rejected.length ? `Skipped: ${rejected.join(', ')}` : null);
+    setSelectedFiles(prev => [...prev, ...accepted]);
+    setPreviewUrls(prev => [...prev, ...accepted.map(f => URL.createObjectURL(f))]);
   };
 
   const removeFile = (index: number) => {
@@ -212,76 +289,73 @@ function UploadModal({ isOpen, onClose, onUpload }: { isOpen: boolean; onClose: 
   };
 
   const startCamera = async () => {
+    setError(null);
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setError('Camera is not available in this browser (requires HTTPS or localhost).');
+      return;
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'environment' },
         audio: false
       });
       cameraStreamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
-      }
-      setShowCamera(true);
-    } catch (error) {
-      console.error('Camera access denied:', error);
-      alert('Camera access denied. Please enable camera permissions in your browser settings.');
+      setCameraStream(stream); // renders <video>; the effect above attaches the stream
+    } catch (err) {
+      setError(`Camera access failed: ${err instanceof Error ? err.message : String(err)}. Check browser camera permissions.`);
     }
-  };
-
-  const stopCamera = () => {
-    if (cameraStreamRef.current) {
-      cameraStreamRef.current.getTracks().forEach(track => track.stop());
-      cameraStreamRef.current = null;
-    }
-    setShowCamera(false);
   };
 
   const capturePhoto = () => {
-    if (!videoRef.current) return;
-
-    const canvas = document.createElement('canvas');
     const video = videoRef.current;
+    if (!video || !video.videoWidth || !video.videoHeight) {
+      setError('Camera is not ready yet — wait a moment and try again.');
+      return;
+    }
+    const canvas = document.createElement('canvas');
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
     const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.drawImage(video, 0, 0);
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
-      setCapturedImage(dataUrl);
-
-      // Convert to file
-      fetch(dataUrl)
-        .then(res => res.blob())
-        .then(blob => {
-          const file = new File([blob], `camera-${Date.now()}.jpg`, { type: 'image/jpeg' });
-          handleFileSelect({ length: 1, item: () => file, [0]: file } as any);
-        });
+    if (!ctx) {
+      setError('Could not capture image from camera.');
+      return;
     }
+    ctx.drawImage(video, 0, 0);
+    canvas.toBlob(blob => {
+      if (!blob) {
+        setError('Could not capture image from camera.');
+        return;
+      }
+      const file = new File([blob], `camera-${Date.now()}.jpg`, { type: 'image/jpeg' });
+      handleFileSelect([file]);
+    }, 'image/jpeg', 0.9);
     stopCamera();
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (selectedFiles.length === 0 && !capturedImage) return;
+    if (selectedFiles.length === 0) return;
 
     setIsUploading(true);
+    setError(null);
     try {
       await onUpload(
-        { length: selectedFiles.length, item: (i: number) => selectedFiles[i], [Symbol.iterator]: () => selectedFiles[Symbol.iterator]() } as any,
+        selectedFiles,
         photoType,
-        label || `Progress Photo - ${formatDate(new Date().toISOString())}`,
+        label.trim() || `Progress Photo - ${formatDate(parseDateKey(photoDate) ?? new Date())}`,
         notes,
-        tags
+        tags,
+        photoDate
       );
       onClose();
-    } catch (error) {
-      console.error('Upload failed:', error);
-      alert('Failed to upload photos. Please try again.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Upload failed');
     } finally {
       setIsUploading(false);
     }
   };
+
+  const showCamera = cameraStream !== null;
 
   if (!isOpen) return null;
 
@@ -349,18 +423,9 @@ function UploadModal({ isOpen, onClose, onUpload }: { isOpen: boolean; onClose: 
             </div>
           )}
 
-          {/* Captured Image Preview */}
-          {capturedImage && !showCamera && (
-            <div className="mb-4 relative rounded-xl overflow-hidden bg-bg-tertiary aspect-square">
-              <img src={capturedImage} alt="Captured" className="w-full h-full object-cover" />
-              <div className="absolute top-2 right-2">
-                <Button variant="ghost" size="icon" className="bg-bg-primary/80 backdrop-blur-sm" onClick={() => setCapturedImage(null)}>
-                  <X className="w-4 h-4" />
-                </Button>
-              </div>
-              <div className="absolute bottom-2 left-2 right-2 text-center text-xs text-text-muted bg-black/50 px-2 py-1 rounded">
-                Captured from camera
-              </div>
+          {error && (
+            <div role="alert" className="mb-4 rounded-lg border border-accent-red/40 bg-accent-red-bg px-3 py-2 text-sm text-accent-red">
+              {error}
             </div>
           )}
 
@@ -383,9 +448,9 @@ function UploadModal({ isOpen, onClose, onUpload }: { isOpen: boolean; onClose: 
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/*"
+                accept="image/jpeg,image/png,image/webp"
                 multiple
-                onChange={(e) => e.target.files && handleFileSelect(e.target.files)}
+                onChange={(e) => { if (e.target.files) handleFileSelect(e.target.files); e.target.value = ''; }}
                 className="hidden"
               />
               <div className="flex flex-col items-center gap-3">
@@ -397,11 +462,11 @@ function UploadModal({ isOpen, onClose, onUpload }: { isOpen: boolean; onClose: 
                   <p className="text-sm text-text-muted">or click to browse (max 10 photos)</p>
                 </div>
                 <div className="flex gap-2">
-                  <Button variant="secondary" size="sm" onClick={() => fileInputRef.current?.click()}>
+                  <Button variant="secondary" size="sm" onClick={(e) => { e.stopPropagation(); fileInputRef.current?.click(); }}>
                     <Upload className="w-4 h-4 mr-1" />
                     Browse
                   </Button>
-                  <Button variant="ghost" size="sm" onClick={startCamera}>
+                  <Button variant="ghost" size="sm" onClick={(e) => { e.stopPropagation(); startCamera(); }}>
                     <Camera className="w-4 h-4 mr-1" />
                     Camera
                   </Button>
@@ -411,7 +476,7 @@ function UploadModal({ isOpen, onClose, onUpload }: { isOpen: boolean; onClose: 
           </div>
 
           {/* Preview Grid */}
-          {(selectedFiles.length > 0 || capturedImage) && (
+          {selectedFiles.length > 0 && (
             <div className="mb-4">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-sm font-medium text-text-secondary">Previews ({previewUrls.length})</span>
@@ -442,6 +507,16 @@ function UploadModal({ isOpen, onClose, onUpload }: { isOpen: boolean; onClose: 
 
           {/* Details Form */}
           <div className="space-y-4">
+            <div>
+              <label htmlFor="photoDate" className="block text-sm font-medium text-text-secondary mb-1">Date</label>
+              <Input
+                id="photoDate"
+                type="date"
+                value={photoDate}
+                max={toDateKey()}
+                onChange={(e) => setPhotoDate(e.target.value)}
+              />
+            </div>
             <div>
               <label htmlFor="label" className="block text-sm font-medium text-text-secondary mb-1">Label</label>
               <Input
@@ -480,7 +555,7 @@ function UploadModal({ isOpen, onClose, onUpload }: { isOpen: boolean; onClose: 
           <Button
             variant="primary"
             onClick={handleSubmit}
-            disabled={isUploading || (selectedFiles.length === 0 && !capturedImage)}
+            disabled={isUploading || selectedFiles.length === 0}
           >
             {isUploading ? (
               <>
@@ -490,7 +565,7 @@ function UploadModal({ isOpen, onClose, onUpload }: { isOpen: boolean; onClose: 
             ) : (
               <>
                 <Save className="w-4 h-4 mr-1" />
-                Save {selectedFiles.length + (capturedImage ? 1 : 0)} Photo{selectedFiles.length + (capturedImage ? 1 : 0) !== 1 ? 's' : ''}
+                Save {selectedFiles.length} Photo{selectedFiles.length !== 1 ? 's' : ''}
               </>
             )}
           </Button>
@@ -501,8 +576,9 @@ function UploadModal({ isOpen, onClose, onUpload }: { isOpen: boolean; onClose: 
 }
 
 function ComparisonView({ photos, onClose }: { photos: ProgressPhoto[]; onClose: () => void }) {
-  const [leftIndex, setLeftIndex] = useState(0);
-  const [rightIndex, setRightIndex] = useState(Math.min(1, photos.length - 1));
+  // photos are newest-first: default Before = oldest, After = newest.
+  const [leftIndex, setLeftIndex] = useState(Math.max(0, photos.length - 1));
+  const [rightIndex, setRightIndex] = useState(0);
   const [sliderPosition, setSliderPosition] = useState(50);
 
   if (photos.length < 2) {
@@ -560,17 +636,18 @@ function ComparisonView({ photos, onClose }: { photos: ProgressPhoto[]; onClose:
 
           {/* Comparison Slider */}
           <div className="relative aspect-video bg-bg-tertiary rounded-xl overflow-hidden">
-            <div className="absolute inset-0 overflow-hidden" style={{ clipPath: `inset(0 ${100 - sliderPosition}% 0 0)` }}>
+            {/* Before occupies the left part (0..slider), After the right part */}
+            <div className="absolute inset-0 overflow-hidden" style={{ clipPath: `inset(0 0 0 ${sliderPosition}%)` }}>
               <img
                 src={photos[rightIndex]?.url}
-                alt={photos[rightIndex]?.label}
+                alt={`After: ${photos[rightIndex]?.label}`}
                 className="w-full h-full object-cover"
               />
             </div>
-            <div className="absolute inset-0 overflow-hidden" style={{ clipPath: `inset(0 0 0 ${sliderPosition}%)` }}>
+            <div className="absolute inset-0 overflow-hidden" style={{ clipPath: `inset(0 ${100 - sliderPosition}% 0 0)` }}>
               <img
                 src={photos[leftIndex]?.url}
-                alt={photos[leftIndex]?.label}
+                alt={`Before: ${photos[leftIndex]?.label}`}
                 className="w-full h-full object-cover"
               />
             </div>
@@ -580,16 +657,16 @@ function ComparisonView({ photos, onClose }: { photos: ProgressPhoto[]; onClose:
               style={{ left: `${sliderPosition}%`, transform: 'translateX(-50%)' }}
             >
               <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-white shadow-lg flex items-center justify-center border-2 border-accent-purple">
-                <ChevronDown className="w-4 h-4" />
-                <ChevronUp className="w-4 h-4" />
+                <ChevronLeft className="w-3 h-3" />
+                <ChevronRight className="w-3 h-3" />
               </div>
             </div>
             {/* Labels */}
             <div className="absolute top-3 left-3 bg-black/60 text-white px-2 py-1 rounded text-xs">
-              {photos[leftIndex]?.label}
+              Before · {formatDate(photos[leftIndex]?.date || '')}
             </div>
             <div className="absolute top-3 right-3 bg-black/60 text-white px-2 py-1 rounded text-xs">
-              {photos[rightIndex]?.label}
+              After · {formatDate(photos[rightIndex]?.date || '')}
             </div>
           </div>
 
@@ -608,7 +685,7 @@ function ComparisonView({ photos, onClose }: { photos: ProgressPhoto[]; onClose:
           </div>
 
           <p className="text-center text-sm text-text-muted">
-            Drag the slider to compare. Left: {formatDate(photos[leftIndex]?.date || '')} • Right: {formatDate(photos[rightIndex]?.date || '')}
+            Drag the slider to compare. Before (left): {photos[leftIndex]?.label} • After (right): {photos[rightIndex]?.label}
           </p>
         </div>
       </CardContent>
@@ -624,56 +701,62 @@ export default function PhotosPage() {
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [selectedPhoto, setSelectedPhoto] = useState<ProgressPhoto | null>(null);
   const [showComparison, setShowComparison] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
     fetchPhotos();
   }, []);
 
   const fetchPhotos = async () => {
+    setLoadError(null);
     try {
       const res = await fetch('/api/photos');
-      if (res.ok) {
-        const data = await res.json();
-        setPhotos(data);
-      }
+      if (!res.ok) throw new Error(await readErrorMessage(res, 'Failed to load photos'));
+      const data: ProgressPhoto[] = await res.json();
+      setPhotos(data);
     } catch (error) {
-      console.error('Failed to fetch photos:', error);
+      setLoadError(error instanceof Error ? error.message : 'Failed to load photos');
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleUpload = async (files: FileList, type: string, label: string, notes: string, tags: string) => {
+  const handleUpload = async (files: File[], type: string, label: string, notes: string, tags: string, date: string) => {
+    const sizes = await Promise.all(files.map(getImageSize));
     const formData = new FormData();
-    Array.from(files).forEach(file => {
+    files.forEach((file, i) => {
       formData.append('files', file);
+      formData.append('widths', sizes[i] ? String(sizes[i]!.width) : '');
+      formData.append('heights', sizes[i] ? String(sizes[i]!.height) : '');
     });
     formData.append('type', type);
     formData.append('label', label);
     formData.append('notes', notes);
     formData.append('tags', tags);
+    formData.append('date', date);
 
     const res = await fetch('/api/photos', {
       method: 'POST',
       body: formData,
     });
 
-    if (!res.ok) throw new Error('Upload failed');
+    if (!res.ok) throw new Error(await readErrorMessage(res, 'Upload failed'));
 
-    const newPhotos = await res.json();
-    setPhotos(prev => [...newPhotos, ...prev]);
+    const newPhotos: ProgressPhoto[] = await res.json();
+    setPhotos(prev => [...newPhotos, ...prev].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()));
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Delete this photo?')) return;
-
+    if (!confirm('Delete this photo? The image file will be removed permanently.')) return;
+    setActionError(null);
     try {
       const res = await fetch(`/api/photos/${id}`, { method: 'DELETE' });
-      if (res.ok) {
-        setPhotos(prev => prev.filter(p => p.id !== id));
-      }
+      if (!res.ok) throw new Error(await readErrorMessage(res, 'Failed to delete photo'));
+      setPhotos(prev => prev.filter(p => p.id !== id));
+      setSelectedPhoto(prev => (prev?.id === id ? null : prev));
     } catch (error) {
-      console.error('Failed to delete photo:', error);
+      setActionError(error instanceof Error ? error.message : 'Failed to delete photo');
     }
   };
 
@@ -683,7 +766,7 @@ export default function PhotosPage() {
 
   const stats = [
     { label: 'Total Photos', value: photos.length.toString(), icon: Image, color: 'blue' },
-    { label: 'Weeks Tracked', value: new Set(photos.map(p => p.date.split('T')[0])).size.toString(), icon: Calendar, color: 'green' },
+    { label: 'Days Tracked', value: new Set(photos.map(p => toDateKey(new Date(p.date)))).size.toString(), icon: Calendar, color: 'green' },
     { label: 'Front/Side/Back', value: `${['front','side','back'].map(t => photos.filter(p => p.type === t).length).join('/')}`, icon: Layout, color: 'orange' },
     { label: 'Latest', value: photos[0] ? formatDate(photos[0].date).split(',')[0] : '—', icon: Image, color: 'purple' },
   ];
@@ -741,17 +824,30 @@ export default function PhotosPage() {
         ))}
       </motion.div>
 
+      {(loadError || actionError) && (
+        <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-accent-red/40 bg-accent-red-bg px-4 py-3 text-sm text-accent-red">
+          <span>{loadError || actionError}</span>
+          {loadError ? (
+            <Button variant="ghost" size="sm" onClick={() => { setIsLoading(true); fetchPhotos(); }}>Retry</Button>
+          ) : (
+            <Button variant="ghost" size="sm" onClick={() => setActionError(null)}><X className="w-4 h-4" /></Button>
+          )}
+        </div>
+      )}
+
       {/* Comparison View */}
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, delay: 0.2 }}>
-        <ComparisonView photos={photos} onClose={() => setShowComparison(false)} />
-      </motion.div>
+      {showComparison && (
+        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }}>
+          <ComparisonView key={photos.length} photos={photos} onClose={() => setShowComparison(false)} />
+        </motion.div>
+      )}
 
       {/* Photo Grid */}
       <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, delay: 0.2 }}>
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-xl font-bold text-text-primary">Photo History ({filteredPhotos.length})</h2>
           <div className="flex items-center gap-2">
-            <Button variant="ghost" size="sm" onClick={() => setShowComparison(true)}><RotateCcw className="w-4 h-4 mr-1" />Compare</Button>
+            <Button variant="ghost" size="sm" onClick={() => setShowComparison(v => !v)} disabled={photos.length < 2} className={showComparison ? 'bg-accent-purple/20 text-accent-purple' : ''}><RotateCcw className="w-4 h-4 mr-1" />{showComparison ? 'Hide Compare' : 'Compare'}</Button>
             <Button variant="ghost" size="sm" onClick={() => setViewMode('grid')} className={viewMode === 'grid' ? 'bg-accent-green/20 text-accent-green' : ''}><Grid className="w-4 h-4" /></Button>
             <Button variant="ghost" size="sm" onClick={() => setViewMode('list')} className={viewMode === 'list' ? 'bg-accent-green/20 text-accent-green' : ''}><Layout className="w-4 h-4" /></Button>
           </div>
@@ -791,13 +887,6 @@ export default function PhotosPage() {
             ))}
           </div>
         )}
-      </motion.div>
-
-      {/* Feature Cards */}
-      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, delay: 0.4 }} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        <Card variant="hover" className="border-border-secondary/50"><CardHeader><div className="flex items-center gap-3"><div className="w-10 h-10 rounded-xl bg-bg-tertiary flex items-center justify-center"><RotateCcw className="w-5 h-5 text-text-muted" /></div><div><h3 className="text-lg font-bold text-text-primary">Comparison Slider</h3><p className="text-sm text-text-muted">Interactive before/after overlay</p></div></div></CardHeader><CardContent className="flex items-center justify-between"><span className="text-text-secondary">Available - click Compare above</span><Badge variant="green" size="sm">Ready</Badge></CardContent></Card>
-        <Card variant="hover" className="border-border-secondary/50"><CardHeader><div className="flex items-center gap-3"><div className="w-10 h-10 rounded-xl bg-bg-tertiary flex items-center justify-center"><TrendingUp className="w-5 h-5 text-text-muted" /></div><div><h3 className="text-lg font-bold text-text-primary">Timeline Animation</h3><p className="text-sm text-text-muted">Auto-generated progress video</p></div></div></CardHeader><CardContent className="flex items-center justify-between"><span className="text-text-secondary">Coming Soon</span><Badge variant="gray" size="sm">Pending</Badge></CardContent></Card>
-        <Card variant="hover" className="border-border-secondary/50"><CardHeader><div className="flex items-center gap-3"><div className="w-10 h-10 rounded-xl bg-bg-tertiary flex items-center justify-center"><Image className="w-5 h-5 text-text-muted" /></div><div><h3 className="text-lg font-bold text-text-primary">Photo Analysis</h3><p className="text-sm text-text-muted">AI body composition estimation</p></div></div></CardHeader><CardContent className="flex items-center justify-between"><span className="text-text-secondary">Coming Soon</span><Badge variant="gray" size="sm">Pending</Badge></CardContent></Card>
       </motion.div>
 
       {/* Modals */}

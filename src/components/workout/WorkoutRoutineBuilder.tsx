@@ -1,10 +1,10 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Plus, Minus, GripVertical, Search, ChevronDown, X, Save, Copy,
-  Dumbbell, GitBranch, Layout, Grid, Zap
+  Plus, Search, ChevronDown, X, Save, Copy, Trash2, AlertCircle,
+  Dumbbell, Zap
 } from 'lucide-react';
 import { Card, CardContent, CardHeader } from '@/components/ui';
 import { Button } from '@/components/ui';
@@ -29,6 +29,8 @@ interface Exercise {
 }
 
 interface RoutineExercise {
+  /** Client-only stable key (a routine may contain the same exercise twice). */
+  key: string;
   id?: string;
   exerciseId: string;
   exercise?: Exercise;
@@ -44,67 +46,25 @@ interface WorkoutRoutineBuilderProps {
   routine?: {
     id: string;
     name: string;
-    description: string;
+    description: string | null;
     type: string;
     isTemplate: boolean;
-    exercises: RoutineExercise[];
+    exercises: Array<Omit<RoutineExercise, 'key' | 'rpe' | 'notes'> & { rpe: number | null; notes: string | null }>;
   };
+  /** Should throw an Error with a readable message if saving fails. */
   onSave: (data: {
     name: string;
     description: string;
     type: string;
     isTemplate: boolean;
-    exercises: Omit<RoutineExercise, 'id' | 'exercise'>[];
+    exercises: Array<{ id?: string; exerciseId: string; sets: number; reps: string; restTime: number; rpe: number | null; notes: string }>;
   }) => Promise<void>;
   onCancel: () => void;
   availableExercises: Exercise[];
 }
 
-const ROUTINE_TEMPLATES = [
-  {
-    id: 'ppl',
-    name: 'Push/Pull/Legs',
-    description: 'Classic 6-day split: Push, Pull, Legs x2',
-    type: 'push_pull_legs',
-    icon: GitBranch,
-    color: 'blue',
-    days: [
-      { name: 'Push A', focus: 'Chest, Shoulders, Triceps' },
-      { name: 'Pull A', focus: 'Back, Biceps, Rear Delts' },
-      { name: 'Legs A', focus: 'Quads, Hamstrings, Glutes, Calves' },
-      { name: 'Push B', focus: 'Chest, Shoulders, Triceps (Volume)' },
-      { name: 'Pull B', focus: 'Back, Biceps, Rear Delts (Volume)' },
-      { name: 'Legs B', focus: 'Legs (Hypertrophy Focus)' },
-    ],
-  },
-  {
-    id: 'ul',
-    name: 'Upper/Lower',
-    description: '4-day split: Upper, Lower, Rest, Upper, Lower',
-    type: 'upper_lower',
-    icon: Layout,
-    color: 'green',
-    days: [
-      { name: 'Upper A', focus: 'Chest, Back, Shoulders, Arms' },
-      { name: 'Lower A', focus: 'Squat, Hinge, Lunge, Calves' },
-      { name: 'Upper B', focus: 'Chest, Back, Shoulders, Arms (Volume)' },
-      { name: 'Lower B', focus: 'Legs (Hypertrophy/Accessory)' },
-    ],
-  },
-  {
-    id: 'fullbody',
-    name: 'Full Body',
-    description: '3-day full body: A, B, A alternating',
-    type: 'full_body',
-    icon: Grid,
-    color: 'orange',
-    days: [
-      { name: 'Full Body A', focus: 'Squat, Bench, Row, OHP, Deadlift' },
-      { name: 'Full Body B', focus: 'Lunge, Incline, Pull-up, Dip, RDL' },
-      { name: 'Full Body A', focus: 'Squat, Bench, Row, OHP, Deadlift' },
-    ],
-  },
-];
+let keySeq = 0;
+const newKey = () => 'rx-new-' + (keySeq++).toString(36);
 
 export function WorkoutRoutineBuilder({
   routine,
@@ -117,13 +77,20 @@ export function WorkoutRoutineBuilder({
   const [type, setType] = useState(routine?.type ?? 'custom');
   const [isTemplate, setIsTemplate] = useState(routine?.isTemplate ?? false);
   const [exercises, setExercises] = useState<RoutineExercise[]>(
-    routine?.exercises ?? []
+    () => (routine?.exercises ?? []).map(ex => ({
+      ...ex,
+      key: ex.id ?? newKey(),
+      rpe: ex.rpe ?? 8,
+      notes: ex.notes ?? '',
+    }))
   );
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const savingRef = useRef(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [showExerciseSelector, setShowExerciseSelector] = useState(false);
   const [editingExerciseId, setEditingExerciseId] = useState<string | null>(null);
-  const [selectedTemplate, setSelectedTemplate] = useState<string | null>(null);
 
   const categories = ['all', 'chest', 'back', 'legs', 'shoulders', 'arms', 'core', 'cardio'];
 
@@ -136,6 +103,7 @@ export function WorkoutRoutineBuilder({
   const addExercise = useCallback((exercise: Exercise) => {
     const config = exercise.exerciseConfigs?.[0];
     const newExercise: RoutineExercise = {
+      key: newKey(),
       exerciseId: exercise.id,
       exercise,
       order: exercises.length + 1,
@@ -150,15 +118,15 @@ export function WorkoutRoutineBuilder({
     setSearchQuery('');
   }, [exercises.length]);
 
-  const updateExercise = useCallback((id: string, updates: Partial<RoutineExercise>) => {
+  const updateExercise = useCallback((key: string, updates: Partial<RoutineExercise>) => {
     setExercises((prev) =>
-      prev.map((ex) => (ex.id === id || ex.exerciseId === id ? { ...ex, ...updates } : ex))
+      prev.map((ex) => (ex.key === key ? { ...ex, ...updates } : ex))
     );
   }, []);
 
-  const removeExercise = useCallback((id: string) => {
+  const removeExercise = useCallback((key: string) => {
     setExercises((prev) =>
-      prev.filter((ex) => ex.id !== id && ex.exerciseId !== id).map((ex, index) => ({
+      prev.filter((ex) => ex.key !== key).map((ex, index) => ({
         ...ex,
         order: index + 1,
       }))
@@ -174,12 +142,13 @@ export function WorkoutRoutineBuilder({
     });
   }, []);
 
-  const duplicateExercise = useCallback((id: string) => {
+  const duplicateExercise = useCallback((key: string) => {
     setExercises((prev) => {
-      const ex = prev.find((e) => e.id === id || e.exerciseId === id);
+      const ex = prev.find((e) => e.key === key);
       if (!ex) return prev;
       const newEx: RoutineExercise = {
         ...ex,
+        key: newKey(),
         id: undefined,
         order: prev.length + 1,
       };
@@ -188,27 +157,32 @@ export function WorkoutRoutineBuilder({
   }, []);
 
   const handleSave = async () => {
-    await onSave({
-      name,
-      description,
-      type,
-      isTemplate,
-      exercises: exercises.map((ex) => ({
-        exerciseId: ex.exerciseId,
-        order: ex.order,
-        sets: ex.sets,
-        reps: ex.reps,
-        restTime: ex.restTime,
-        rpe: ex.rpe,
-        notes: ex.notes,
-      })),
-    });
-  };
-
-  const handleTemplateSelect = (templateId: string) => {
-    setSelectedTemplate(templateId);
-    // In a real app, this would populate exercises from the template
-    // For now, just show the template info
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await onSave({
+        name: name.trim(),
+        description,
+        type,
+        isTemplate,
+        exercises: exercises.map((ex) => ({
+          id: ex.id,
+          exerciseId: ex.exerciseId,
+          sets: ex.sets,
+          reps: ex.reps.trim(),
+          restTime: ex.restTime,
+          rpe: Number.isFinite(ex.rpe) ? ex.rpe : null,
+          notes: ex.notes,
+        })),
+      });
+    } catch (e) {
+      setSaveError((e as Error).message);
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
   };
 
   return (
@@ -224,12 +198,18 @@ export function WorkoutRoutineBuilder({
             <Button variant="ghost" onClick={onCancel} size="lg">
               <X className="w-5 h-5" />
             </Button>
-            <Button variant="secondary" onClick={handleSave} size="lg" disabled={exercises.length === 0 || !name.trim()}>
+            <Button variant="secondary" onClick={handleSave} size="lg" disabled={saving || exercises.length === 0 || !name.trim()}>
               <Save className="w-5 h-5 mr-2" />
-              {routine ? 'Save Changes' : 'Create Routine'}
+              {saving ? 'Saving…' : routine ? 'Save Changes' : 'Create Routine'}
             </Button>
           </div>
         </div>
+        {saveError && (
+          <div role="alert" className="max-w-4xl mx-auto mt-3 flex items-start gap-2 p-3 rounded-xl border border-accent-red/40 bg-accent-red-bg/20 text-sm text-accent-red">
+            <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+            <span>{saveError}</span>
+          </div>
+        )}
       </div>
 
       {/* Content */}
@@ -287,53 +267,6 @@ export function WorkoutRoutineBuilder({
           </CardContent>
         </Card>
 
-        {/* Template Quick Start */}
-        {!routine && (
-          <Card variant="default" className="mb-6">
-            <CardHeader>
-              <h2 className="text-lg font-bold text-text-primary">Quick Start Templates</h2>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                {ROUTINE_TEMPLATES.map((template) => (
-                  <motion.button
-                    key={template.id}
-                    initial={{ opacity: 0, y: 20 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: 0.1 }}
-                    onClick={() => handleTemplateSelect(template.id)}
-                    className={cn(
-                      'p-4 rounded-xl border-2 transition-all text-left',
-                      selectedTemplate === template.id
-                        ? 'border-accent-blue bg-accent-blue-bg/20'
-                        : 'border-border-primary hover:border-accent-blue/50'
-                    )}
-                  >
-                    <div className="flex items-center gap-3 mb-2">
-                      <div className={cn('w-10 h-10 rounded-xl flex items-center justify-center', `bg-accent-${template.color}-bg/30`)}>
-                        <template.icon className={cn('w-5 h-5', `text-accent-${template.color}`)} />
-                      </div>
-                      <div>
-                        <p className="font-bold text-text-primary">{template.name}</p>
-                        <p className="text-xs text-text-muted">{template.type.replace('_', '/').toUpperCase()}</p>
-                      </div>
-                    </div>
-                    <p className="text-sm text-text-secondary">{template.description}</p>
-                    <div className="mt-2 flex flex-wrap gap-1">
-                      {template.days.slice(0, 3).map((day, i) => (
-                        <Badge key={i} variant="gray" size="xs">{day.name}</Badge>
-                      ))}
-                      {template.days.length > 3 && (
-                        <Badge variant="gray" size="xs">+{template.days.length - 3} more</Badge>
-                      )}
-                    </div>
-                  </motion.button>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        )}
-
         {/* Exercise List */}
         <Card variant="default">
           <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -361,7 +294,7 @@ export function WorkoutRoutineBuilder({
                 <AnimatePresence>
                   {exercises.map((exercise, index) => (
                     <motion.div
-                      key={exercise.id ?? exercise.exerciseId}
+                      key={exercise.key}
                       initial={{ opacity: 0, y: 20 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, x: -20 }}
@@ -371,14 +304,15 @@ export function WorkoutRoutineBuilder({
                       <WorkoutExerciseRow
                         exercise={exercise}
                         index={index}
-                        onUpdate={(updates) => updateExercise(exercise.id ?? exercise.exerciseId, updates)}
-                        onRemove={() => removeExercise(exercise.id ?? exercise.exerciseId)}
-                        onDuplicate={() => duplicateExercise(exercise.id ?? exercise.exerciseId)}
+                        isLast={index === exercises.length - 1}
+                        onUpdate={(updates) => updateExercise(exercise.key, updates)}
+                        onRemove={() => removeExercise(exercise.key)}
+                        onDuplicate={() => duplicateExercise(exercise.key)}
                         onMoveUp={() => index > 0 && reorderExercises(index, index - 1)}
                         onMoveDown={() => index < exercises.length - 1 && reorderExercises(index, index + 1)}
-                        isEditing={editingExerciseId === (exercise.id ?? exercise.exerciseId)}
+                        isEditing={editingExerciseId === exercise.key}
                         onToggleEdit={() => setEditingExerciseId(
-                          editingExerciseId === (exercise.id ?? exercise.exerciseId) ? null : (exercise.id ?? exercise.exerciseId)
+                          editingExerciseId === exercise.key ? null : exercise.key
                         )}
                       />
                     </motion.div>
@@ -473,6 +407,7 @@ export function WorkoutRoutineBuilder({
 interface WorkoutExerciseRowProps {
   exercise: RoutineExercise;
   index: number;
+  isLast: boolean;
   onUpdate: (updates: Partial<RoutineExercise>) => void;
   onRemove: () => void;
   onDuplicate: () => void;
@@ -485,6 +420,7 @@ interface WorkoutExerciseRowProps {
 function WorkoutExerciseRow({
   exercise,
   index,
+  isLast,
   onUpdate,
   onRemove,
   onDuplicate,
@@ -494,7 +430,6 @@ function WorkoutExerciseRow({
   onToggleEdit,
 }: WorkoutExerciseRowProps) {
   const ex = exercise.exercise;
-  const config = ex?.exerciseConfigs?.[0];
 
   return (
     <div className="bg-bg-card border border-border-primary rounded-xl overflow-hidden">
@@ -503,26 +438,25 @@ function WorkoutExerciseRow({
         <div className="w-8 h-8 rounded-lg bg-bg-tertiary flex items-center justify-center text-text-muted">
           {index + 1}
         </div>
-        <GripVertical className="w-5 h-5 text-text-muted cursor-grab hover:text-text-primary" />
         <div className="flex-1 min-w-0">
           <p className="font-bold text-text-primary truncate">{ex?.name ?? 'Unknown Exercise'}</p>
           <p className="text-xs text-text-muted capitalize">{ex?.category ?? ''} • {ex?.equipment ?? 'bodyweight'}</p>
         </div>
         <div className="flex items-center gap-1">
-          <Button variant="ghost" size="icon" onClick={onMoveUp} disabled={index === 0} className="opacity-50">
+          <Button variant="ghost" size="icon" onClick={onMoveUp} disabled={index === 0} title="Move up" aria-label="Move up">
             <ChevronDown className="w-4 h-4 rotate-180" />
           </Button>
-          <Button variant="ghost" size="icon" onClick={onMoveDown} disabled={index === 999} className="opacity-50">
+          <Button variant="ghost" size="icon" onClick={onMoveDown} disabled={isLast} title="Move down" aria-label="Move down">
             <ChevronDown className="w-4 h-4" />
           </Button>
-          <Button variant="ghost" size="icon" onClick={onToggleEdit}>
-            {isEditing ? <X className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          <Button variant="secondary" size="sm" onClick={onToggleEdit} title="Edit sets, reps, rest">
+            {isEditing ? 'Close' : 'Edit'}
           </Button>
-          <Button variant="ghost" size="icon" onClick={onDuplicate}>
+          <Button variant="ghost" size="icon" onClick={onDuplicate} title="Duplicate" aria-label="Duplicate exercise">
             <Copy className="w-4 h-4" />
           </Button>
-          <Button variant="ghost" size="icon" onClick={onRemove} className="text-accent-red hover:bg-accent-red-bg/10">
-            <Minus className="w-4 h-4" />
+          <Button variant="ghost" size="icon" onClick={onRemove} className="text-accent-red hover:bg-accent-red-bg/10" title="Remove" aria-label="Remove exercise">
+            <Trash2 className="w-4 h-4" />
           </Button>
         </div>
       </div>

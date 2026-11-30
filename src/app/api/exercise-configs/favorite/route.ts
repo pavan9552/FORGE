@@ -13,7 +13,9 @@ export async function POST(request: NextRequest) {
       }
 
       // Check if exercise exists
-      const exercise = await prisma.exercise.findUnique({ where: { id: exerciseId } });
+      const exercise = typeof exerciseId === 'string'
+        ? await prisma.exercise.findFirst({ where: { id: exerciseId, OR: [{ profileId: null }, { profileId }] } })
+        : null;
       if (!exercise) {
         return NextResponse.json({ error: 'Exercise not found' }, { status: 404 });
       }
@@ -36,8 +38,13 @@ export async function POST(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   return withProfile(request, async (profileId) => {
     try {
+      // exerciseId may be sent as ?exerciseId= or in a JSON body.
       const { searchParams } = new URL(request.url);
-      const exerciseId = searchParams.get('exerciseId');
+      let exerciseId = searchParams.get('exerciseId');
+      if (!exerciseId) {
+        const body = await request.json().catch(() => null);
+        if (body && typeof body.exerciseId === 'string') exerciseId = body.exerciseId;
+      }
 
       if (!exerciseId) {
         return NextResponse.json({ error: 'exerciseId is required' }, { status: 400 });
@@ -48,7 +55,8 @@ export async function DELETE(request: NextRequest) {
       });
 
       if (!config) {
-        return NextResponse.json({ error: 'Config not found' }, { status: 404 });
+        // Nothing stored means it is already not a favorite.
+        return NextResponse.json({ success: true });
       }
 
       await prisma.exerciseConfig.update({

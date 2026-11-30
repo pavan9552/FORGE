@@ -1,35 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withProfile } from '@/lib/api-utils';
-import { nutritionService } from '@/lib/services';
-import { prisma } from '@/lib/prisma';
+import { nutritionService } from '@/lib/services/nutrition';
+import { toDateKey } from '@/lib/dates';
+import { parseDayKey } from '@/lib/services/nutrition';
 
+/**
+ * GET /api/nutrition/daily?date=yyyy-mm-dd (local day; defaults to today)
+ * -> { date, totals: { calories, protein, carbs, fat, fiber }, mealCount, targets }
+ * `totals` is a single object summed over every meal on that local day.
+ */
 export async function GET(request: NextRequest) {
   return withProfile(request, async (profileId) => {
     const { searchParams } = new URL(request.url);
     const dateParam = searchParams.get('date');
-    const date = dateParam ? new Date(dateParam) : new Date();
+    const date = dateParam ? parseDayKey(dateParam) : new Date();
+    if (!date) return NextResponse.json({ error: 'date must be yyyy-mm-dd' }, { status: 400 });
 
-    const totals = await nutritionService.getDailyTotals(profileId, date);
+    const [{ mealCount, ...totals }, targets] = await Promise.all([
+      nutritionService.getDailyTotals(profileId, date),
+      nutritionService.getTargets(profileId),
+    ]);
 
-    // Also get settings for targets
-    const settings = await prisma.settings.findUnique({ where: { profileId } });
-
-    return NextResponse.json({
-      date: date.toISOString().split('T')[0],
-      totals,
-      targets: settings ? {
-        calories: settings.targetCalories ?? 2500,
-        protein: settings.targetProtein ?? 180,
-        carbs: settings.targetCarbs ?? 250,
-        fat: settings.targetFat ?? 85,
-        fiber: settings.targetFiber ?? 30,
-      } : {
-        calories: 2500,
-        protein: 180,
-        carbs: 250,
-        fat: 85,
-        fiber: 30,
-      },
-    });
+    return NextResponse.json({ date: toDateKey(date), totals, mealCount, targets });
   });
 }

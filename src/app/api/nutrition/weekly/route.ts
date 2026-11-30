@@ -1,58 +1,52 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withProfile } from '@/lib/api-utils';
-import { nutritionService } from '@/lib/services';
-import { prisma } from '@/lib/prisma';
+import { nutritionService } from '@/lib/services/nutrition';
+import { addDays, startOfLocalDay, toDateKey } from '@/lib/dates';
+import { parseDayKey } from '@/lib/services/nutrition';
 
+const r1 = (n: number) => Math.round(n * 10) / 10;
+
+/**
+ * GET /api/nutrition/weekly?date=yyyy-mm-dd
+ * Returns the 7 local days of the week (Sunday..Saturday) containing `date`
+ * (default today), each summing ALL meals of that day.
+ */
 export async function GET(request: NextRequest) {
   return withProfile(request, async (profileId) => {
     const { searchParams } = new URL(request.url);
     const dateParam = searchParams.get('date');
-    const startDate = dateParam ? new Date(dateParam) : new Date();
-    // Start of week (Sunday)
-    startDate.setDate(startDate.getDate() - startDate.getDay());
-    startDate.setHours(0, 0, 0, 0);
+    const anchor = dateParam ? parseDayKey(dateParam) : new Date();
+    if (!anchor) return NextResponse.json({ error: 'date must be yyyy-mm-dd' }, { status: 400 });
 
-    const weeklyTotalsMap = await nutritionService.getWeeklyTotals(profileId);
+    const weekStart = startOfLocalDay(addDays(anchor, -anchor.getDay()));
+    const [series, targets] = await Promise.all([
+      nutritionService.getDailySeries(profileId, weekStart, 7),
+      nutritionService.getTargets(profileId),
+    ]);
 
-    // Get settings for targets
-    const settings = await prisma.settings.findUnique({ where: { profileId } });
-    const targets = {
-      calories: settings?.targetCalories ?? 2500,
-      protein: settings?.targetProtein ?? 180,
-      carbs: settings?.targetCarbs ?? 250,
-      fat: settings?.targetFat ?? 85,
-      fiber: settings?.targetFiber ?? 30,
-    };
+    const days = series.map(d => ({
+      ...d,
+      targets,
+      adherence: targets.calories > 0 ? Math.round((d.calories / targets.calories) * 100) : 0,
+    }));
 
-    // Get daily totals for the week
-    const dailyTotals = await nutritionService.getDailyTotals(profileId, startDate, new Date(startDate.getTime() + 6 * 24 * 60 * 60 * 1000));
-
-    // Convert to array for last 7 days
-    const days = [];
-    for (let i = 0; i < 7; i++) {
-      const d = new Date(startDate);
-      d.setDate(d.getDate() + i);
-      const key = d.toISOString().split('T')[0];
-      const data = dailyTotals.find(dt => dt.date.toISOString().split('T')[0] === key) || { calories: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 };
-      days.push({
-        date: key,
-        ...data,
-        targets,
-        adherence: targets.calories > 0 ? Math.round((data.calories / targets.calories) * 100) : 0,
-      });
-    }
-
-    // Weekly averages
-    const avgCalories = Math.round(days.reduce((sum, d) => sum + d.calories, 0) / 7);
-    const avgProtein = Math.round((days.reduce((sum, d) => sum + d.protein, 0) / 7) * 10) / 10;
-    const avgCarbs = Math.round((days.reduce((sum, d) => sum + d.carbs, 0) / 7) * 10) / 10;
-    const avgFat = Math.round((days.reduce((sum, d) => sum + d.fat, 0) / 7) * 10) / 10;
-    const avgFiber = Math.round((days.reduce((sum, d) => sum + (d.fiber ?? 0), 0) / 7) * 10) / 10;
+    // Averages over days that have at least one meal logged (empty days would drag averages to 0).
+    const logged = days.filter(d => d.mealCount > 0);
+    const n = logged.length || 1;
+    const avg = (k: 'calories' | 'protein' | 'carbs' | 'fat' | 'fiber') => logged.reduce((s, d) => s + d[k], 0) / n;
 
     return NextResponse.json({
-      weekStart: startDate.toISOString().split('T')[0],
+      weekStart: toDateKey(weekStart),
+      weekEnd: toDateKey(addDays(weekStart, 6)),
       days,
-      averages: { calories: avgCalories, protein: avgProtein, carbs: avgCarbs, fat: avgFat, fiber: avgFiber },
+      loggedDays: logged.length,
+      averages: {
+        calories: Math.round(avg('calories')),
+        protein: r1(avg('protein')),
+        carbs: r1(avg('carbs')),
+        fat: r1(avg('fat')),
+        fiber: r1(avg('fiber')),
+      },
       targets,
     });
   });

@@ -1,4 +1,6 @@
 import { prisma } from '@/lib/prisma';
+import { Prisma } from '@prisma/client';
+import { toDateKey } from '@/lib/dates';
 
 export interface ExportData {
   version: string;
@@ -44,7 +46,8 @@ export interface BackupOptions {
 }
 
 export interface RestoreOptions {
-  clearExisting?: boolean;
+  /** Validate and report counts without writing (transaction is rolled back). */
+  dryRun?: boolean;
   includePhotos?: boolean;
   includeWorkouts?: boolean;
   includeNutrition?: boolean;
@@ -104,6 +107,7 @@ class BackupService {
       workoutSessions,
       workoutSessionExercises,
       workoutSets,
+      profileRow,
     ] = await Promise.all([
       includeSettings ? prisma.settings.findUnique({ where: { profileId: this.profileId } }) : Promise.resolve(null),
       includeWorkouts ? prisma.workout.findMany({ where: { profileId: this.profileId } }) : Promise.resolve([]),
@@ -132,6 +136,15 @@ class BackupService {
       includeWorkouts ? prisma.workoutSession.findMany({ where: { profileId: this.profileId } }) : Promise.resolve([]),
       includeWorkouts ? prisma.workoutSessionExercise.findMany({ where: { session: { profileId: this.profileId } } }) : Promise.resolve([]),
       includeWorkouts ? prisma.workoutSet.findMany({ where: { sessionExercise: { session: { profileId: this.profileId } } } }) : Promise.resolve([]),
+      includeSettings
+        ? prisma.profile.findUnique({
+            where: { id: this.profileId },
+            select: {
+              name: true, targetCalories: true, targetProtein: true, targetCarbs: true, targetFat: true,
+              targetFiber: true, targetSteps: true, targetWater: true, targetSleep: true,
+            },
+          })
+        : Promise.resolve(null),
     ]);
 
     return {
@@ -139,7 +152,7 @@ class BackupService {
       exportedAt: new Date().toISOString(),
       profileId: this.profileId,
       settings: settings ? { ...settings, profileId: undefined } : undefined,
-      profile: settings?.profileData ? JSON.parse(settings.profileData) : undefined,
+      profile: profileRow ?? undefined,
       workouts,
       workoutExercises,
       meals,
@@ -193,7 +206,7 @@ class BackupService {
 
     const rows = meals.flatMap(meal =>
       meal.foods.map(food => [
-        new Date(meal.date).toISOString().split('T')[0],
+        toDateKey(new Date(meal.date)),
         meal.type,
         meal.name,
         food.name,
@@ -214,7 +227,7 @@ class BackupService {
 
     const csv = [headers.join(','), ...rows.map(r => r.map(c => `"${c}"`).join(','))].join('\n');
     return {
-      filename: `forge-nutrition-${new Date().toISOString().split('T')[0]}.csv`,
+      filename: `forge-nutrition-${toDateKey()}.csv`,
       content: csv,
       mimeType: 'text/csv',
     };
@@ -251,7 +264,7 @@ class BackupService {
     const rows = sessions.flatMap(session =>
       session.exercises.flatMap(exercise =>
         exercise.sets.map(set => [
-          new Date(session.date).toISOString().split('T')[0],
+          toDateKey(new Date(session.date)),
           session.name,
           session.duration?.toString() || '',
           session.volume?.toString() || '',
@@ -274,7 +287,7 @@ class BackupService {
 
     const csv = [headers.join(','), ...rows.map(r => r.map(c => `"${c}"`).join(','))].join('\n');
     return {
-      filename: `forge-workouts-${new Date().toISOString().split('T')[0]}.csv`,
+      filename: `forge-workouts-${toDateKey()}.csv`,
       content: csv,
       mimeType: 'text/csv',
     };
@@ -288,7 +301,7 @@ class BackupService {
 
     const headers = ['Date', 'Weight (kg)', 'Body Fat (%)', 'Muscle Mass (kg)', 'Notes'];
     const rows = measurements.map(m => [
-      new Date(m.date).toISOString().split('T')[0],
+      toDateKey(new Date(m.date)),
       m.weight?.toString() || '',
       m.bodyFat?.toString() || '',
       m.muscleMass?.toString() || '',
@@ -301,7 +314,7 @@ class BackupService {
 
     const csv = [headers.join(','), ...rows.map(r => r.map(c => `"${c}"`).join(','))].join('\n');
     return {
-      filename: `forge-weight-${new Date().toISOString().split('T')[0]}.csv`,
+      filename: `forge-weight-${toDateKey()}.csv`,
       content: csv,
       mimeType: 'text/csv',
     };
@@ -331,7 +344,7 @@ class BackupService {
     ];
 
     const rows = measurements.map(m => [
-      new Date(m.date).toISOString().split('T')[0],
+      toDateKey(new Date(m.date)),
       m.weight?.toString() || '',
       m.bodyFat?.toString() || '',
       m.muscleMass?.toString() || '',
@@ -353,429 +366,350 @@ class BackupService {
 
     const csv = [headers.join(','), ...rows.map(r => r.map(c => `"${c}"`).join(','))].join('\n');
     return {
-      filename: `forge-measurements-${new Date().toISOString().split('T')[0]}.csv`,
+      filename: `forge-measurements-${toDateKey()}.csv`,
       content: csv,
       mimeType: 'text/csv',
     };
   }
 
-  async exportFullJSON(): Promise<ExportData> {
-    return this.exportFull({ includePhotos: true });
+  async exportFullJSON(options: BackupOptions = {}): Promise<ExportData> {
+    return this.exportFull(options);
   }
 
-  async restoreFull(data: ExportData, options: RestoreOptions = {}): Promise<{ success: boolean; restored: string[]; errors: string[] }> {
+  /**
+   * Restore a FORGE JSON backup into the ACTIVE profile (this.profileId), merge mode only.
+   *
+   * Safety rules:
+   *  - Every row is written to the active profile; `profileId` in the file is ignored.
+   *  - Only schema scalar fields are copied (no relations / unknown keys).
+   *  - A row whose id already exists IN THIS PROFILE (or under the same, already-present parent)
+   *    is skipped — restoring the same backup twice never duplicates.
+   *  - A row whose id belongs to ANOTHER profile is never touched: a copy is created with a new id.
+   *  - Natural unique keys (e.g. one steps entry per day) are respected: existing day → skipped.
+   *  - References to exercises/foods that don't exist are skipped (reported), never invented.
+   *  - Runs in one transaction; `dryRun` rolls back and only reports what would happen.
+   */
+  async restoreFull(data: ExportData, options: RestoreOptions = {}): Promise<RestoreResult> {
     const {
-      clearExisting = false,
-      includePhotos = true,
+      includePhotos = false,
       includeWorkouts = true,
       includeNutrition = true,
       includeMeasurements = true,
       includeLifestyle = true,
       includeSettings = true,
+      dryRun = false,
     } = options;
 
-    const restored: string[] = [];
+    const groups: Record<RestoreGroup, boolean> = {
+      nutrition: includeNutrition,
+      workouts: includeWorkouts,
+      measurements: includeMeasurements,
+      photos: includePhotos,
+      lifestyle: includeLifestyle,
+      settings: includeSettings,
+    };
+
+    const stats: Record<string, RestoreStat> = {};
     const errors: string[] = [];
+    const profileId = this.profileId;
+    const DRY_RUN = Symbol('dry-run');
+
+    const run = async (tx: Prisma.TransactionClient) => {
+      const idMaps: Record<string, Map<string, IdMapping>> = {};
+      const refCache = new Map<string, boolean>();
+      const db = tx as unknown as Record<string, AnyDelegate>;
+
+      const refExists = async (delegate: string, id: string) => {
+        const key = `${delegate}:${id}`;
+        if (!refCache.has(key)) {
+          const row = await db[delegate].findUnique({ where: { id } });
+          // Referenceable: global rows (no profileId), library rows (isCustom === false, e.g. the
+          // seeded exercise library) or rows of this profile. Another profile's custom rows are not.
+          refCache.set(
+            key,
+            !!row && (row.profileId === undefined || row.profileId === null || row.profileId === profileId || row.isCustom === false)
+          );
+        }
+        return refCache.get(key)!;
+      };
+
+      if (includeSettings && data.settings && typeof data.settings === 'object') {
+        const s = data.settings as Record<string, unknown>;
+        const update: Record<string, unknown> = {};
+        for (const key of ['theme', 'units', 'language', 'notifications', 'unitsPrefs', 'notificationPrefs', 'appearance'] as const) {
+          if (s[key] !== undefined) update[key] = s[key];
+        }
+        await tx.settings.upsert({ where: { profileId }, update, create: { profileId, ...update } });
+        stats.settings = { created: 0, skipped: 0, failed: 0, updated: 1 };
+      }
+      if (includeSettings && data.profile && typeof data.profile === 'object') {
+        const p = data.profile as Record<string, unknown>;
+        const update: Record<string, unknown> = {};
+        for (const key of ['targetCalories', 'targetProtein', 'targetCarbs', 'targetFat', 'targetFiber', 'targetSteps', 'targetWater', 'targetSleep'] as const) {
+          if (typeof p[key] === 'number' || p[key] === null) update[key] = p[key];
+        }
+        if (Object.keys(update).length) {
+          await tx.profile.update({ where: { id: profileId }, data: update });
+          stats.profileTargets = { created: 0, skipped: 0, failed: 0, updated: 1 };
+        }
+      }
+
+      for (const spec of RESTORE_SPECS) {
+        if (!groups[spec.group]) continue;
+        const rows = (data as unknown as Record<string, unknown>)[spec.key];
+        if (!Array.isArray(rows) || rows.length === 0) continue;
+        const stat: RestoreStat = { created: 0, skipped: 0, failed: 0 };
+        stats[spec.key] = stat;
+        const map = new Map<string, IdMapping>();
+        idMaps[spec.key] = map;
+        const fields = scalarFields(spec.model);
+        const delegate = db[spec.delegate];
+
+        const fail = (msg: string) => {
+          stat.failed++;
+          if (errors.length < 25) errors.push(`${spec.key}: ${msg}`);
+        };
+
+        for (const raw of rows) {
+          if (!raw || typeof raw !== 'object') { fail('invalid row'); continue; }
+          const rec = raw as Record<string, unknown>;
+          const oldId = typeof rec.id === 'string' ? rec.id : null;
+
+          // Build whitelisted scalar data
+          const out: Record<string, unknown> = {};
+          for (const f of fields) {
+            if (f.name === 'id' || f.name === 'profileId' || f.isUpdatedAt) continue;
+            if (!(f.name in rec)) continue;
+            let v = rec[f.name];
+            if (v !== null && f.type === 'DateTime') {
+              const d = new Date(v as string);
+              if (isNaN(d.getTime())) { v = undefined; } else { v = d; }
+            }
+            if (v !== undefined) out[f.name] = v;
+          }
+          if (spec.profileScoped) out.profileId = profileId;
+
+          // Parent FK
+          let parentId: string | null = null;
+          let parentPresent = false;
+          if (spec.parent) {
+            const pm = idMaps[spec.parent.map]?.get(String(rec[spec.parent.field]));
+            if (!pm) { fail(`parent ${spec.parent.field} not restored`); continue; }
+            parentId = pm.id;
+            parentPresent = !pm.created;
+            out[spec.parent.field] = pm.id;
+          }
+
+          // Other references
+          let refOk = true;
+          for (const ref of spec.refs ?? []) {
+            const value = rec[ref.field];
+            if (value === null || value === undefined || value === '') {
+              if (!ref.optional) refOk = false;
+              out[ref.field] = null;
+              continue;
+            }
+            const mapped = ref.map ? idMaps[ref.map]?.get(String(value)) : undefined;
+            if (mapped) { out[ref.field] = mapped.id; continue; }
+            if (ref.delegate && (await refExists(ref.delegate, String(value)))) { out[ref.field] = value; continue; }
+            if (ref.optional) { out[ref.field] = null; continue; }
+            refOk = false;
+          }
+          if (!refOk) { fail('references a missing exercise/food'); continue; }
+
+          // Existing row with the same id?
+          let createWithOldId = !!oldId;
+          if (oldId) {
+            const existing = await delegate.findUnique({ where: { id: oldId } });
+            if (existing) {
+              const owned = spec.profileScoped
+                ? existing.profileId === profileId
+                : spec.parent
+                  ? parentPresent && existing[spec.parent.field] === parentId
+                  : false;
+              if (owned) {
+                stat.skipped++;
+                map.set(oldId, { id: oldId, created: false });
+                continue;
+              }
+              createWithOldId = false; // belongs elsewhere → copy with a new id
+            }
+          }
+
+          // Natural unique keys
+          if (spec.unique) {
+            const where = spec.unique(out);
+            if (where) {
+              const dup = await delegate.findFirst({ where });
+              if (dup) {
+                if (spec.uniqueConflict === 'nullify-barcode') {
+                  out.barcode = null;
+                } else {
+                  stat.skipped++;
+                  if (oldId) map.set(oldId, { id: dup.id, created: false });
+                  continue;
+                }
+              }
+            }
+          }
+
+          const created = await delegate.create({ data: createWithOldId ? { id: oldId, ...out } : out });
+          stat.created++;
+          if (oldId) map.set(oldId, { id: created.id, created: true });
+        }
+      }
+
+      if (dryRun) throw DRY_RUN;
+    };
 
     try {
-      if (clearExisting) {
-        await this.clearProfileData(data.profileId || this.profileId);
-        restored.push('Cleared existing data');
+      await prisma.$transaction(run, { timeout: 120_000, maxWait: 10_000 });
+    } catch (err) {
+      if (err !== DRY_RUN) {
+        return {
+          success: false,
+          dryRun,
+          stats,
+          restored: [],
+          errors: [...errors, `Restore aborted, nothing was written: ${err instanceof Error ? err.message : String(err)}`],
+        };
       }
-
-      // Restore settings first
-      if (includeSettings && data.settings) {
-        await prisma.settings.upsert({
-          where: { profileId: this.profileId },
-          update: {
-            theme: data.settings.theme,
-            units: data.settings.units,
-            language: data.settings.language,
-            notifications: data.settings.notifications,
-            autoBackup: data.settings.autoBackup,
-            backupFrequency: data.settings.backupFrequency,
-            dataRetention: data.settings.dataRetention,
-            targetCalories: data.settings.targetCalories,
-            targetProtein: data.settings.targetProtein,
-            targetCarbs: data.settings.targetCarbs,
-            targetFat: data.settings.targetFat,
-            targetFiber: data.settings.targetFiber,
-            profileData: data.settings.profileData,
-            unitsPrefs: data.settings.unitsPrefs,
-            notificationPrefs: data.settings.notificationPrefs,
-            appearance: data.settings.appearance,
-          },
-          create: {
-            profileId: this.profileId,
-            theme: data.settings.theme,
-            units: data.settings.units,
-            language: data.settings.language,
-            notifications: data.settings.notifications,
-            autoBackup: data.settings.autoBackup,
-            backupFrequency: data.settings.backupFrequency,
-            dataRetention: data.settings.dataRetention,
-            targetCalories: data.settings.targetCalories,
-            targetProtein: data.settings.targetProtein,
-            targetCarbs: data.settings.targetCarbs,
-            targetFat: data.settings.targetFat,
-            targetFiber: data.settings.targetFiber,
-            profileData: data.settings.profileData,
-            unitsPrefs: data.settings.unitsPrefs,
-            notificationPrefs: data.settings.notificationPrefs,
-            appearance: data.settings.appearance,
-          },
-        });
-        restored.push('Settings');
-      }
-
-      // Restore foods (needed for meal foods)
-      if (includeNutrition && data.foods) {
-        for (const food of data.foods) {
-          await prisma.food.upsert({
-            where: { id: food.id },
-            update: food,
-            create: { ...food, profileId: this.profileId },
-          });
-        }
-        restored.push(`${data.foods.length} foods`);
-      }
-
-      // Restore recipes and recipe foods
-      if (includeNutrition && data.recipes) {
-        for (const recipe of data.recipes) {
-          await prisma.recipe.upsert({
-            where: { id: recipe.id },
-            update: { ...recipe, profileId: this.profileId },
-            create: { ...recipe, profileId: this.profileId },
-          });
-        }
-        restored.push(`${data.recipes.length} recipes`);
-      }
-
-      if (includeNutrition && data.recipeFoods) {
-        for (const rf of data.recipeFoods) {
-          await prisma.recipeFood.upsert({
-            where: { id: rf.id },
-            update: rf,
-            create: rf,
-          });
-        }
-        restored.push(`${data.recipeFoods.length} recipe foods`);
-      }
-
-      // Restore meals and meal foods
-      if (includeNutrition && data.meals) {
-        for (const meal of data.meals) {
-          await prisma.meal.upsert({
-            where: { id: meal.id },
-            update: { ...meal, profileId: this.profileId },
-            create: { ...meal, profileId: this.profileId },
-          });
-        }
-        restored.push(`${data.meals.length} meals`);
-      }
-
-      if (includeNutrition && data.mealFoods) {
-        for (const mf of data.mealFoods) {
-          await prisma.mealFood.upsert({
-            where: { id: mf.id },
-            update: mf,
-            create: mf,
-          });
-        }
-        restored.push(`${data.mealFoods.length} meal foods`);
-      }
-
-      // Restore food favorites
-      if (includeNutrition && data.foodFavorites) {
-        for (const fav of data.foodFavorites) {
-          await prisma.foodFavorite.upsert({
-            where: { profileId_foodId: { profileId: this.profileId, foodId: fav.foodId } },
-            update: fav,
-            create: { ...fav, profileId: this.profileId },
-          });
-        }
-        restored.push(`${data.foodFavorites.length} food favorites`);
-      }
-
-      // Restore exercise configs
-      if (includeSettings && data.exerciseConfigs) {
-        for (const ec of data.exerciseConfigs) {
-          await prisma.exerciseConfig.upsert({
-            where: { profileId_exerciseId: { profileId: this.profileId, exerciseId: ec.exerciseId } },
-            update: ec,
-            create: { ...ec, profileId: this.profileId },
-          });
-        }
-        restored.push(`${data.exerciseConfigs.length} exercise configs`);
-      }
-
-      // Restore workout routines
-      if (includeWorkouts && data.workoutRoutines) {
-        for (const routine of data.workoutRoutines) {
-          await prisma.workoutRoutine.upsert({
-            where: { id: routine.id },
-            update: { ...routine, profileId: this.profileId },
-            create: { ...routine, profileId: this.profileId },
-          });
-        }
-        restored.push(`${data.workoutRoutines.length} workout routines`);
-      }
-
-      if (includeWorkouts && data.workoutRoutineExercises) {
-        for (const re of data.workoutRoutineExercises) {
-          await prisma.workoutRoutineExercise.upsert({
-            where: { id: re.id },
-            update: re,
-            create: re,
-          });
-        }
-        restored.push(`${data.workoutRoutineExercises.length} routine exercises`);
-      }
-
-      // Restore workouts and workout exercises
-      if (includeWorkouts && data.workouts) {
-        for (const workout of data.workouts) {
-          await prisma.workout.upsert({
-            where: { id: workout.id },
-            update: { ...workout, profileId: this.profileId },
-            create: { ...workout, profileId: this.profileId },
-          });
-        }
-        restored.push(`${data.workouts.length} workouts`);
-      }
-
-      if (includeWorkouts && data.workoutExercises) {
-        for (const we of data.workoutExercises) {
-          await prisma.workoutExercise.upsert({
-            where: { id: we.id },
-            update: we,
-            create: we,
-          });
-        }
-        restored.push(`${data.workoutExercises.length} workout exercises`);
-      }
-
-      // Restore workout sessions
-      if (includeWorkouts && data.workoutSessions) {
-        for (const session of data.workoutSessions) {
-          await prisma.workoutSession.upsert({
-            where: { id: session.id },
-            update: { ...session, profileId: this.profileId },
-            create: { ...session, profileId: this.profileId },
-          });
-        }
-        restored.push(`${data.workoutSessions.length} workout sessions`);
-      }
-
-      if (includeWorkouts && data.workoutSessionExercises) {
-        for (const se of data.workoutSessionExercises) {
-          await prisma.workoutSessionExercise.upsert({
-            where: { id: se.id },
-            update: se,
-            create: se,
-          });
-        }
-        restored.push(`${data.workoutSessionExercises.length} session exercises`);
-      }
-
-      if (includeWorkouts && data.workoutSets) {
-        for (const set of data.workoutSets) {
-          await prisma.workoutSet.upsert({
-            where: { id: set.id },
-            update: set,
-            create: set,
-          });
-        }
-        restored.push(`${data.workoutSets.length} workout sets`);
-      }
-
-      // Restore personal records
-      if (includeWorkouts && data.personalRecords) {
-        for (const pr of data.personalRecords) {
-          await prisma.personalRecord.upsert({
-            where: { id: pr.id },
-            update: { ...pr, profileId: this.profileId },
-            create: { ...pr, profileId: this.profileId },
-          });
-        }
-        restored.push(`${data.personalRecords.length} personal records`);
-      }
-
-      // Restore measurements
-      if (includeMeasurements && data.measurements) {
-        for (const m of data.measurements) {
-          await prisma.measurement.upsert({
-            where: { id: m.id },
-            update: { ...m, profileId: this.profileId },
-            create: { ...m, profileId: this.profileId },
-          });
-        }
-        restored.push(`${data.measurements.length} measurements`);
-      }
-
-      // Restore progress photos
-      if (includePhotos && data.progressPhotos) {
-        for (const photo of data.progressPhotos) {
-          await prisma.progressPhoto.upsert({
-            where: { id: photo.id },
-            update: { ...photo, profileId: this.profileId },
-            create: { ...photo, profileId: this.profileId },
-          });
-        }
-        restored.push(`${data.progressPhotos.length} progress photos`);
-      }
-
-      // Restore cardio sessions
-      if (includeLifestyle && data.cardioSessions) {
-        for (const cs of data.cardioSessions) {
-          await prisma.cardioSession.upsert({
-            where: { id: cs.id },
-            update: { ...cs, profileId: this.profileId },
-            create: { ...cs, profileId: this.profileId },
-          });
-        }
-        restored.push(`${data.cardioSessions.length} cardio sessions`);
-      }
-
-      // Restore steps entries
-      if (includeLifestyle && data.stepsEntries) {
-        for (const se of data.stepsEntries) {
-          await prisma.stepsEntry.upsert({
-            where: { profileId_date: { profileId: this.profileId, date: se.date } },
-            update: se,
-            create: { ...se, profileId: this.profileId },
-          });
-        }
-        restored.push(`${data.stepsEntries.length} steps entries`);
-      }
-
-      // Restore water entries
-      if (includeLifestyle && data.waterEntries) {
-        for (const we of data.waterEntries) {
-          await prisma.waterEntry.upsert({
-            where: { profileId_date: { profileId: this.profileId, date: we.date } },
-            update: we,
-            create: { ...we, profileId: this.profileId },
-          });
-        }
-        restored.push(`${data.waterEntries.length} water entries`);
-      }
-
-      // Restore sleep entries
-      if (includeLifestyle && data.sleepEntries) {
-        for (const se of data.sleepEntries) {
-          await prisma.sleepEntry.upsert({
-            where: { profileId_date: { profileId: this.profileId, date: se.date } },
-            update: se,
-            create: { ...se, profileId: this.profileId },
-          });
-        }
-        restored.push(`${data.sleepEntries.length} sleep entries`);
-      }
-
-      // Restore habits and completions
-      if (includeLifestyle && data.habits) {
-        for (const habit of data.habits) {
-          await prisma.habit.upsert({
-            where: { id: habit.id },
-            update: { ...habit, profileId: this.profileId },
-            create: { ...habit, profileId: this.profileId },
-          });
-        }
-        restored.push(`${data.habits.length} habits`);
-      }
-
-      if (includeLifestyle && data.habitCompletions) {
-        for (const hc of data.habitCompletions) {
-          await prisma.habitCompletion.upsert({
-            where: { id: hc.id },
-            update: hc,
-            create: hc,
-          });
-        }
-        restored.push(`${data.habitCompletions.length} habit completions`);
-      }
-
-      // Restore creatine entries
-      if (includeLifestyle && data.creatineEntries) {
-        for (const ce of data.creatineEntries) {
-          await prisma.creatineEntry.upsert({
-            where: { profileId_date: { profileId: this.profileId, date: ce.date } },
-            update: ce,
-            create: { ...ce, profileId: this.profileId },
-          });
-        }
-        restored.push(`${data.creatineEntries.length} creatine entries`);
-      }
-
-      // Restore daily check-ins
-      if (includeLifestyle && data.dailyCheckIns) {
-        for (const ci of data.dailyCheckIns) {
-          await prisma.dailyCheckIn.upsert({
-            where: { profileId_date: { profileId: this.profileId, date: ci.date } },
-            update: ci,
-            create: { ...ci, profileId: this.profileId },
-          });
-        }
-        restored.push(`${data.dailyCheckIns.length} daily check-ins`);
-      }
-
-      // Restore social meals
-      if (includeLifestyle && data.socialMeals) {
-        for (const sm of data.socialMeals) {
-          await prisma.socialMeal.upsert({
-            where: { id: sm.id },
-            update: { ...sm, profileId: this.profileId },
-            create: { ...sm, profileId: this.profileId },
-          });
-        }
-        restored.push(`${data.socialMeals.length} social meals`);
-      }
-
-      return { success: true, restored, errors };
-    } catch (error) {
-      errors.push(error instanceof Error ? error.message : 'Unknown error');
-      return { success: false, restored, errors };
     }
-  }
 
-  private async clearProfileData(profileId: string): Promise<void> {
-    await prisma.$transaction([
-      prisma.workoutSet.deleteMany({ where: { sessionExercise: { session: { profileId } } } }),
-      prisma.workoutSessionExercise.deleteMany({ where: { session: { profileId } } }),
-      prisma.workoutSession.deleteMany({ where: { profileId } }),
-      prisma.workoutRoutineExercise.deleteMany({ where: { routine: { profileId } } }),
-      prisma.workoutRoutine.deleteMany({ where: { profileId } }),
-      prisma.workoutExercise.deleteMany({ where: { workout: { profileId } } }),
-      prisma.workout.deleteMany({ where: { profileId } }),
-      prisma.personalRecord.deleteMany({ where: { profileId } }),
-      prisma.mealFood.deleteMany({ where: { meal: { profileId } } }),
-      prisma.meal.deleteMany({ where: { profileId } }),
-      prisma.foodFavorite.deleteMany({ where: { profileId } }),
-      prisma.recipeFood.deleteMany({ where: { recipe: { profileId } } }),
-      prisma.recipe.deleteMany({ where: { profileId } }),
-      prisma.food.deleteMany({ where: { profileId: profileId } }),
-      prisma.measurement.deleteMany({ where: { profileId } }),
-      prisma.progressPhoto.deleteMany({ where: { profileId } }),
-      prisma.cardioSession.deleteMany({ where: { profileId } }),
-      prisma.stepsEntry.deleteMany({ where: { profileId } }),
-      prisma.waterEntry.deleteMany({ where: { profileId } }),
-      prisma.sleepEntry.deleteMany({ where: { profileId } }),
-      prisma.habitCompletion.deleteMany({ where: { habit: { profileId } } }),
-      prisma.habit.deleteMany({ where: { profileId } }),
-      prisma.creatineEntry.deleteMany({ where: { profileId } }),
-      prisma.dailyCheckIn.deleteMany({ where: { profileId } }),
-      prisma.socialMeal.deleteMany({ where: { profileId } }),
-      prisma.exerciseConfig.deleteMany({ where: { profileId } }),
-      prisma.settings.deleteMany({ where: { profileId } }),
-    ]);
+    const restored = Object.entries(stats).map(([key, s]) =>
+      s.updated ? `${key}: updated` : `${key}: ${s.created} new, ${s.skipped} already present${s.failed ? `, ${s.failed} skipped (invalid)` : ''}`
+    );
+    return { success: true, dryRun, stats, restored, errors };
   }
 
   async getBackupInfo(profileId: string): Promise<{ lastBackup?: Date; backupCount: number; totalSize: string }> {
-    // This would need a backup metadata table - for now return placeholder
+    // No backup metadata table exists yet.
+    void profileId;
     return { backupCount: 0, totalSize: '0 KB' };
   }
+}
+
+// ---------------------------------------------------------------------------
+// Restore specs
+// ---------------------------------------------------------------------------
+
+type RestoreGroup = 'nutrition' | 'workouts' | 'measurements' | 'photos' | 'lifestyle' | 'settings';
+
+interface IdMapping {
+  id: string;
+  /** true = row was created by this restore; false = it already existed in this profile */
+  created: boolean;
+}
+
+export interface RestoreStat {
+  created: number;
+  skipped: number;
+  failed: number;
+  updated?: number;
+}
+
+export interface RestoreResult {
+  success: boolean;
+  dryRun: boolean;
+  stats: Record<string, RestoreStat>;
+  restored: string[];
+  errors: string[];
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type AnyDelegate = { findUnique: (a: any) => Promise<any>; findFirst: (a: any) => Promise<any>; create: (a: any) => Promise<any> };
+
+interface RestoreSpec {
+  key: keyof ExportData;
+  model: string;
+  delegate: string;
+  group: RestoreGroup;
+  profileScoped: boolean;
+  parent?: { field: string; map: keyof ExportData };
+  refs?: Array<{ field: string; map?: keyof ExportData; delegate?: string; optional?: boolean }>;
+  unique?: (row: Record<string, unknown>) => Record<string, unknown> | null;
+  uniqueConflict?: 'skip' | 'nullify-barcode';
+}
+
+const byDate = (row: Record<string, unknown>) => (row.date instanceof Date ? { profileId: row.profileId, date: row.date } : null);
+
+const RESTORE_SPECS: RestoreSpec[] = [
+  { key: 'foods', model: 'Food', delegate: 'food', group: 'nutrition', profileScoped: true,
+    refs: [{ field: 'categoryId', delegate: 'foodCategory', optional: true }],
+    unique: (r) => (r.barcode ? { barcode: r.barcode } : null), uniqueConflict: 'nullify-barcode' },
+  { key: 'recipes', model: 'Recipe', delegate: 'recipe', group: 'nutrition', profileScoped: true },
+  { key: 'recipeFoods', model: 'RecipeFood', delegate: 'recipeFood', group: 'nutrition', profileScoped: false,
+    parent: { field: 'recipeId', map: 'recipes' }, refs: [{ field: 'foodId', map: 'foods', delegate: 'food' }] },
+  { key: 'meals', model: 'Meal', delegate: 'meal', group: 'nutrition', profileScoped: true },
+  { key: 'mealFoods', model: 'MealFood', delegate: 'mealFood', group: 'nutrition', profileScoped: false,
+    parent: { field: 'mealId', map: 'meals' }, refs: [{ field: 'foodId', map: 'foods', delegate: 'food', optional: true }] },
+  { key: 'foodFavorites', model: 'FoodFavorite', delegate: 'foodFavorite', group: 'nutrition', profileScoped: true,
+    refs: [{ field: 'foodId', map: 'foods', delegate: 'food' }],
+    unique: (r) => ({ profileId: r.profileId, foodId: r.foodId }) },
+  { key: 'exerciseConfigs', model: 'ExerciseConfig', delegate: 'exerciseConfig', group: 'settings', profileScoped: true,
+    refs: [{ field: 'exerciseId', delegate: 'exercise' }],
+    unique: (r) => ({ profileId: r.profileId, exerciseId: r.exerciseId }) },
+  { key: 'workoutRoutines', model: 'WorkoutRoutine', delegate: 'workoutRoutine', group: 'workouts', profileScoped: true },
+  { key: 'workoutRoutineExercises', model: 'WorkoutRoutineExercise', delegate: 'workoutRoutineExercise', group: 'workouts', profileScoped: false,
+    parent: { field: 'routineId', map: 'workoutRoutines' }, refs: [{ field: 'exerciseId', delegate: 'exercise' }],
+    unique: (r) => ({ routineId: r.routineId, order: r.order }) },
+  { key: 'workouts', model: 'Workout', delegate: 'workout', group: 'workouts', profileScoped: true },
+  { key: 'workoutExercises', model: 'WorkoutExercise', delegate: 'workoutExercise', group: 'workouts', profileScoped: false,
+    parent: { field: 'workoutId', map: 'workouts' }, refs: [{ field: 'exerciseId', delegate: 'exercise' }] },
+  { key: 'workoutSessions', model: 'WorkoutSession', delegate: 'workoutSession', group: 'workouts', profileScoped: true,
+    refs: [{ field: 'routineId', map: 'workoutRoutines', delegate: 'workoutRoutine', optional: true }] },
+  { key: 'workoutSessionExercises', model: 'WorkoutSessionExercise', delegate: 'workoutSessionExercise', group: 'workouts', profileScoped: false,
+    parent: { field: 'sessionId', map: 'workoutSessions' }, refs: [{ field: 'exerciseId', delegate: 'exercise' }],
+    unique: (r) => ({ sessionId: r.sessionId, order: r.order }) },
+  { key: 'workoutSets', model: 'WorkoutSet', delegate: 'workoutSet', group: 'workouts', profileScoped: false,
+    parent: { field: 'sessionExerciseId', map: 'workoutSessionExercises' },
+    unique: (r) => ({ sessionExerciseId: r.sessionExerciseId, setNumber: r.setNumber }) },
+  { key: 'personalRecords', model: 'PersonalRecord', delegate: 'personalRecord', group: 'workouts', profileScoped: true,
+    refs: [{ field: 'exerciseId', delegate: 'exercise' }, { field: 'workoutId', map: 'workouts', delegate: 'workout', optional: true }] },
+  { key: 'measurements', model: 'Measurement', delegate: 'measurement', group: 'measurements', profileScoped: true },
+  { key: 'progressPhotos', model: 'ProgressPhoto', delegate: 'progressPhoto', group: 'photos', profileScoped: true },
+  { key: 'cardioSessions', model: 'CardioSession', delegate: 'cardioSession', group: 'lifestyle', profileScoped: true },
+  { key: 'stepsEntries', model: 'StepsEntry', delegate: 'stepsEntry', group: 'lifestyle', profileScoped: true, unique: byDate },
+  { key: 'waterEntries', model: 'WaterEntry', delegate: 'waterEntry', group: 'lifestyle', profileScoped: true, unique: byDate },
+  { key: 'sleepEntries', model: 'SleepEntry', delegate: 'sleepEntry', group: 'lifestyle', profileScoped: true, unique: byDate },
+  { key: 'habits', model: 'Habit', delegate: 'habit', group: 'lifestyle', profileScoped: true },
+  { key: 'habitCompletions', model: 'HabitCompletion', delegate: 'habitCompletion', group: 'lifestyle', profileScoped: false,
+    parent: { field: 'habitId', map: 'habits' },
+    unique: (r) => (r.date instanceof Date ? { habitId: r.habitId, date: r.date } : null) },
+  { key: 'creatineEntries', model: 'CreatineEntry', delegate: 'creatineEntry', group: 'lifestyle', profileScoped: true, unique: byDate },
+  { key: 'dailyCheckIns', model: 'DailyCheckIn', delegate: 'dailyCheckIn', group: 'lifestyle', profileScoped: true, unique: byDate },
+  { key: 'socialMeals', model: 'SocialMeal', delegate: 'socialMeal', group: 'lifestyle', profileScoped: true },
+];
+
+const scalarFieldCache = new Map<string, Array<{ name: string; type: string; isUpdatedAt: boolean }>>();
+function scalarFields(model: string) {
+  if (!scalarFieldCache.has(model)) {
+    const m = Prisma.dmmf.datamodel.models.find((x) => x.name === model);
+    if (!m) throw new Error(`Unknown model ${model}`);
+    scalarFieldCache.set(
+      model,
+      m.fields.filter((f) => f.kind === 'scalar').map((f) => ({ name: f.name, type: f.type, isUpdatedAt: !!f.isUpdatedAt }))
+    );
+  }
+  return scalarFieldCache.get(model)!;
+}
+
+const ARRAY_KEYS = RESTORE_SPECS.map((s) => s.key);
+
+/** Validates the shape of a FORGE JSON export (as produced by exportFull). */
+export function validateBackupData(data: unknown): { ok: true; data: ExportData } | { ok: false; error: string } {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return { ok: false, error: 'Backup must be a JSON object' };
+  const d = data as Record<string, unknown>;
+  if (typeof d.version !== 'string' || !d.version) return { ok: false, error: 'Not a FORGE backup: missing "version"' };
+  if (typeof d.exportedAt !== 'string') return { ok: false, error: 'Not a FORGE backup: missing "exportedAt"' };
+  if (typeof d.profileId !== 'string') return { ok: false, error: 'Not a FORGE backup: missing "profileId"' };
+  for (const key of ARRAY_KEYS) {
+    if (d[key] !== undefined && !Array.isArray(d[key])) return { ok: false, error: `"${String(key)}" must be an array` };
+  }
+  if (d.settings !== undefined && d.settings !== null && typeof d.settings !== 'object') return { ok: false, error: '"settings" must be an object' };
+  const hasContent = ARRAY_KEYS.some((k) => Array.isArray(d[k]) && (d[k] as unknown[]).length > 0) || !!d.settings;
+  if (!hasContent) return { ok: false, error: 'Backup contains no data' };
+  return { ok: true, data: d as unknown as ExportData };
 }
 
 export { BackupService };

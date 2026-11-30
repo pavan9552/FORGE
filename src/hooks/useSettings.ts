@@ -1,222 +1,208 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import type { AppPreferences, UnitsPrefs, NotificationPrefs, AppearancePrefs } from '@/lib/services/settings';
 
-interface ProfileSettings {
+export type { AppPreferences, UnitsPrefs, NotificationPrefs, AppearancePrefs };
+
+/** Editable Profile fields (stored on the Profile model via PUT /api/profiles/[id]). */
+export interface ProfileFields {
   name: string;
-  email: string;
-  height: number;
-  weight: number;
-  age: number;
-  gender: string;
-  activityLevel: string;
-  goal: string;
+  age: number | null;
+  height: number | null;
+  weight: number | null;
+  gender: string | null;
+  fitnessGoal: string | null;
+  fitnessLevel: string | null;
+  activityLevel: string | null;
+  targetCalories: number | null;
+  targetProtein: number | null;
+  targetCarbs: number | null;
+  targetFat: number | null;
+  targetFiber: number | null;
+  targetSteps: number | null;
+  targetWater: number | null;
+  targetSleep: number | null;
 }
 
-interface UnitsSettings {
-  weight: string;
-  height: string;
-  distance: string;
-  energy: string;
-  temperature: string;
+export interface ActiveProfile extends ProfileFields {
+  id: string;
+  avatar: string | null;
 }
 
-interface NotificationSettings {
-  workoutReminders: boolean;
-  mealReminders: boolean;
-  progressUpdates: boolean;
-  weeklyReport: boolean;
-  streakAlerts: boolean;
-  coachInsights: boolean;
+export type SaveStatus = { state: 'idle' | 'saving' | 'saved' | 'error'; message?: string };
+
+const PROFILE_KEYS: Array<keyof ProfileFields> = [
+  'name', 'age', 'height', 'weight', 'gender', 'fitnessGoal', 'fitnessLevel', 'activityLevel',
+  'targetCalories', 'targetProtein', 'targetCarbs', 'targetFat', 'targetFiber', 'targetSteps', 'targetWater', 'targetSleep',
+];
+
+const DEBOUNCE_MS = 600;
+
+async function readError(res: Response): Promise<string> {
+  try {
+    const body = await res.json();
+    if (body && typeof body.error === 'string') return body.error;
+  } catch {
+    /* non-JSON */
+  }
+  return `Request failed (${res.status})`;
 }
 
-interface AppearanceSettings {
-  theme: string;
-  accentColor: string;
+function pickProfile(raw: Record<string, unknown>): ActiveProfile {
+  const out: Record<string, unknown> = { id: raw.id, avatar: raw.avatar ?? null };
+  for (const k of PROFILE_KEYS) out[k] = raw[k] ?? (k === 'name' ? '' : null);
+  return out as unknown as ActiveProfile;
 }
-
-interface SettingsData {
-  profile: ProfileSettings;
-  units: UnitsSettings;
-  notifications: NotificationSettings;
-  appearance: AppearanceSettings;
-  theme: string;
-  units_: string;
-  notifications_: boolean;
-  targetCalories?: number;
-  targetProtein?: number;
-  targetCarbs?: number;
-  targetFat?: number;
-  targetFiber?: number;
-}
-
-const defaultSettings: SettingsData = {
-  profile: {
-    name: 'Athlete',
-    email: '',
-    height: 178,
-    weight: 82.5,
-    age: 28,
-    gender: 'male',
-    activityLevel: 'moderately_active',
-    goal: 'recomp',
-  },
-  units: {
-    weight: 'kg',
-    height: 'cm',
-    distance: 'km',
-    energy: 'kcal',
-    temperature: '°C',
-  },
-  notifications: {
-    workoutReminders: true,
-    mealReminders: true,
-    progressUpdates: true,
-    weeklyReport: true,
-    streakAlerts: true,
-    coachInsights: true,
-  },
-  appearance: {
-    theme: 'system',
-    accentColor: 'green',
-  },
-  theme: 'system',
-  units_: 'metric',
-  notifications_: true,
-};
 
 export function useSettings() {
-  const [settings, setSettings] = useState<SettingsData>(defaultSettings);
+  const [profile, setProfile] = useState<ActiveProfile | null>(null);
+  const [prefs, setPrefs] = useState<AppPreferences | null>(null);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [profileStatus, setProfileStatus] = useState<SaveStatus>({ state: 'idle' });
+  const [prefsStatus, setPrefsStatus] = useState<SaveStatus>({ state: 'idle' });
 
-  const fetchSettings = useCallback(async () => {
+  const pending = useRef<Partial<ProfileFields>>({});
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const profileId = useRef<string | null>(null);
+  const requestSeq = useRef(0);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
     try {
-      setLoading(true);
-      const res = await fetch('/api/settings');
-      if (res.ok) {
-        const data = await res.json();
-        if (data) {
-          // Parse JSON fields
-          const profile = data.profile ? JSON.parse(data.profile) : null;
-          const unitsPrefs = data.unitsPrefs ? JSON.parse(data.unitsPrefs) : null;
-          const notificationPrefs = data.notificationPrefs ? JSON.parse(data.notificationPrefs) : null;
-          const appearance = data.appearance ? JSON.parse(data.appearance) : null;
-
-          setSettings(prev => ({
-            ...prev,
-            profile: { ...prev.profile, ...profile },
-            units: { ...prev.units, ...unitsPrefs },
-            notifications: { ...prev.notifications, ...notificationPrefs },
-            appearance: { ...prev.appearance, ...appearance },
-            theme: data.theme || appearance?.theme || 'system',
-            units_: data.units || 'metric',
-            notifications_: data.notifications || true,
-            targetCalories: data.targetCalories,
-            targetProtein: data.targetProtein,
-            targetCarbs: data.targetCarbs,
-            targetFat: data.targetFat,
-            targetFiber: data.targetFiber,
-          }));
-        }
-      }
+      const [pRes, sRes] = await Promise.all([fetch('/api/profiles/current', { cache: 'no-store' }), fetch('/api/settings', { cache: 'no-store' })]);
+      if (!pRes.ok) throw new Error(`Profile: ${await readError(pRes)}`);
+      if (!sRes.ok) throw new Error(`Preferences: ${await readError(sRes)}`);
+      const p = pickProfile(await pRes.json());
+      profileId.current = p.id;
+      setProfile(p);
+      setPrefs(await sRes.json());
     } catch (err) {
-      console.error('Failed to fetch settings:', err);
-      setError('Failed to load settings');
+      setLoadError(err instanceof Error ? err.message : 'Failed to load settings');
     } finally {
       setLoading(false);
     }
   }, []);
 
-  const saveSettings = useCallback(async (section: 'profile' | 'units' | 'notifications' | 'appearance', data: Partial<ProfileSettings | UnitsSettings | NotificationSettings | AppearanceSettings>) => {
-    setSaving(true);
-    setError(null);
+  const flushProfile = useCallback(async () => {
+    if (timer.current) {
+      clearTimeout(timer.current);
+      timer.current = null;
+    }
+    const changes = pending.current;
+    pending.current = {};
+    if (!profileId.current || Object.keys(changes).length === 0) return;
+    const seq = ++requestSeq.current;
+    setProfileStatus({ state: 'saving' });
     try {
-      // Map section names to API field names
-      const fieldMap: Record<string, string> = {
-        profile: 'profile',
-        units: 'unitsPrefs',
-        notifications: 'notificationPrefs',
-        appearance: 'appearance',
-      };
-
-      const res = await fetch('/api/settings', {
+      const res = await fetch(`/api/profiles/${profileId.current}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ [fieldMap[section]]: data }),
+        body: JSON.stringify(changes),
       });
-      if (!res.ok) throw new Error('Failed to save');
-
-      setSettings(prev => {
-        const newSection = { ...(prev[section] as object), ...data } as SettingsData[keyof SettingsData];
-        return { ...prev, [section]: newSection };
-      });
-      return true;
+      if (!res.ok) throw new Error(await readError(res));
+      // Only the latest request decides the visible status.
+      if (seq === requestSeq.current && Object.keys(pending.current).length === 0) setProfileStatus({ state: 'saved' });
     } catch (err) {
-      console.error('Failed to save settings:', err);
-      setError('Failed to save settings');
-      return false;
-    } finally {
-      setSaving(false);
+      if (seq === requestSeq.current) setProfileStatus({ state: 'error', message: err instanceof Error ? err.message : 'Save failed' });
     }
   }, []);
 
-  const saveProfile = useCallback(async (data: Partial<ProfileSettings>) => {
-    return saveSettings('profile', data);
-  }, [saveSettings]);
+  /** Updates local state immediately and saves to the Profile after a short pause in typing. */
+  const updateProfile = useCallback(
+    (changes: Partial<ProfileFields>) => {
+      setProfile((prev) => (prev ? { ...prev, ...changes } : prev));
+      pending.current = { ...pending.current, ...changes };
+      setProfileStatus({ state: 'saving' });
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => {
+        void flushProfile();
+      }, DEBOUNCE_MS);
+    },
+    [flushProfile]
+  );
 
-  const saveUnits = useCallback(async (data: Partial<UnitsSettings>) => {
-    const result = await saveSettings('units', data);
-    if (result) {
-      // Also save units format to settings table
-      const unitsFormat = data.weight === 'lbs' ? 'imperial' : 'metric';
-      await fetch('/api/settings', {
+  const savePrefs = useCallback(async (patch: { units?: Partial<UnitsPrefs>; notifications?: Partial<NotificationPrefs>; appearance?: Partial<AppearancePrefs> }) => {
+    setPrefs((prev) =>
+      prev
+        ? {
+            ...prev,
+            units: { ...prev.units, ...patch.units },
+            notifications: { ...prev.notifications, ...patch.notifications },
+            appearance: { ...prev.appearance, ...patch.appearance },
+          }
+        : prev
+    );
+    setPrefsStatus({ state: 'saving' });
+    try {
+      const res = await fetch('/api/settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ units: unitsFormat }),
+        body: JSON.stringify(patch),
       });
+      if (!res.ok) throw new Error(await readError(res));
+      setPrefs(await res.json());
+      setPrefsStatus({ state: 'saved' });
+      return true;
+    } catch (err) {
+      setPrefsStatus({ state: 'error', message: err instanceof Error ? err.message : 'Save failed' });
+      // Re-sync with the server so the UI never shows an unsaved value as saved.
+      try {
+        const res = await fetch('/api/settings', { cache: 'no-store' });
+        if (res.ok) setPrefs(await res.json());
+      } catch {
+        /* keep error status */
+      }
+      return false;
     }
-    return result;
-  }, [saveSettings]);
+  }, []);
 
-  const saveNotifications = useCallback(async (data: Partial<NotificationSettings>) => {
-    const result = await saveSettings('notifications', data);
-    if (result && data.workoutReminders !== undefined) {
-      await fetch('/api/settings', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ notifications: data.workoutReminders }),
-      });
+  const resetPrefs = useCallback(async () => {
+    setPrefsStatus({ state: 'saving' });
+    try {
+      const res = await fetch('/api/settings', { method: 'DELETE' });
+      if (!res.ok) throw new Error(await readError(res));
+      setPrefs(await res.json());
+      setPrefsStatus({ state: 'saved' });
+      return true;
+    } catch (err) {
+      setPrefsStatus({ state: 'error', message: err instanceof Error ? err.message : 'Reset failed' });
+      return false;
     }
-    return result;
-  }, [saveSettings]);
-
-  const saveAppearance = useCallback(async (data: Partial<AppearanceSettings>) => {
-    const result = await saveSettings('appearance', data);
-    if (result && data.theme) {
-      await fetch('/api/settings', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ theme: data.theme }),
-      });
-    }
-    return result;
-  }, [saveSettings]);
+  }, []);
 
   useEffect(() => {
-    fetchSettings();
-  }, [fetchSettings]);
+    load();
+  }, [load]);
+
+  // Flush pending profile edits when leaving the page.
+  useEffect(() => {
+    return () => {
+      if (timer.current && profileId.current && Object.keys(pending.current).length) {
+        clearTimeout(timer.current);
+        void fetch(`/api/profiles/${profileId.current}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(pending.current),
+          keepalive: true,
+        });
+      }
+    };
+  }, []);
 
   return {
-    settings,
+    profile,
+    prefs,
     loading,
-    saving,
-    error,
-    saveProfile,
-    saveUnits,
-    saveNotifications,
-    saveAppearance,
-    refetch: fetchSettings,
+    loadError,
+    profileStatus,
+    prefsStatus,
+    updateProfile,
+    flushProfile,
+    savePrefs,
+    resetPrefs,
+    reload: load,
   };
 }
