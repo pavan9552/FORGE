@@ -97,7 +97,7 @@ async function handleUpdate(request: NextRequest, { params }: Params) {
           } else if (Array.isArray(body.exerciseOrders)) {
             // Legacy shape: [{ id, order }] — sorted by order.
             orderedIds = [...body.exerciseOrders]
-              .map((o: any) => ({ id: validate.id(o?.id, 'exerciseOrders.id'), order: Number(o?.order) }))
+              .map((o: { id?: unknown; order?: unknown } | null | undefined) => ({ id: validate.id(o?.id, 'exerciseOrders.id'), order: Number(o?.order) }))
               .sort((a, b) => a.order - b.order)
               .map(o => o.id);
           } else {

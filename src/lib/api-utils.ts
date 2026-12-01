@@ -70,17 +70,16 @@ export async function getActiveProfile() {
 }
 
 export function handleError(error: unknown) {
+  // Full details go to the server log only. In production the client gets a
+  // generic message so database/stack internals are never exposed.
   console.error('API Error:', error);
-  if (error instanceof Error) {
-    return NextResponse.json(
-      { error: error.message },
-      { status: 500 }
-    );
-  }
-  return NextResponse.json(
-    { error: 'An unknown error occurred' },
-    { status: 500 }
-  );
+  const message =
+    process.env.NODE_ENV === 'production'
+      ? 'Something went wrong on the server. Please try again.'
+      : error instanceof Error
+        ? error.message
+        : 'An unknown error occurred';
+  return NextResponse.json({ error: message }, { status: 500 });
 }
 
 export async function withProfile<T>(

@@ -63,7 +63,7 @@ export function OneRMEstimator({ defaultWeight = 100, defaultReps = 5, defaultUn
       </div>
 
       {/* Input Section */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+      <div className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-3 [&>*]:min-w-0">
         <div>
           <label className="block text-sm font-medium text-slate-300 mb-2">
             Weight Lifted ({unit.toUpperCase()})
@@ -80,7 +80,7 @@ export function OneRMEstimator({ defaultWeight = 100, defaultReps = 5, defaultUn
               onBlur={() => setWeightText(String(weight))}
               min={0}
               step={unit === 'kg' ? 0.5 : 1}
-              className="flex-1 px-4 py-3 bg-slate-800 border border-slate-700 rounded-lg text-white text-xl font-mono text-center focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+              className="min-w-0 flex-1 px-3 py-2.5 bg-slate-800 border border-slate-700 rounded-lg text-white text-xl font-mono text-center focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
             />
           </div>
         </div>
@@ -177,7 +177,7 @@ export function OneRMEstimator({ defaultWeight = 100, defaultReps = 5, defaultUn
       </div>
 
       {/* Training Zones */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 2xl:grid-cols-4 [&>*]:min-w-0">
         {[
           { key: 'warmup', label: 'Warm-up', icon: RotateCcw, color: 'text-blue-400', bg: 'bg-blue-500/10 border-blue-500/30' },
           { key: 'strength', label: 'Strength', icon: Dumbbell, color: 'text-emerald-400', bg: 'bg-emerald-500/10 border-emerald-500/30' },

@@ -272,7 +272,7 @@ export default function SettingsPage() {
               {s.profile ? (
                 <>Editing profile <span className="font-medium text-text-primary">{s.profile.name || 'Unnamed'}</span> · </>
               ) : null}
-              <Link href="/settings/profiles" className="underline hover:text-text-primary">Manage profiles</Link>
+              <Link href="/settings/profiles" className="inline-flex min-h-[32px] items-center underline hover:text-text-primary">Manage profiles</Link>
             </p>
           </div>
         </div>

@@ -7,8 +7,7 @@
  *
  * Configuration is stored in `data/local-ai.json` (server-side, not committed).
  */
-import { promises as fs } from 'fs';
-import path from 'path';
+import { readSetting, writeSetting } from '@/lib/appSettings';
 
 export interface LocalAIConfig {
   enabled: boolean;
@@ -17,7 +16,7 @@ export interface LocalAIConfig {
   timeoutMs: number;
 }
 
-const CONFIG_PATH = path.join(process.cwd(), 'data', 'local-ai.json');
+const SETTING_KEY = 'local-ai';
 
 const DEFAULT_CONFIG: LocalAIConfig = {
   enabled: true,
@@ -28,10 +27,16 @@ const DEFAULT_CONFIG: LocalAIConfig = {
 
 export async function getAIConfig(): Promise<LocalAIConfig> {
   try {
-    const raw = JSON.parse(await fs.readFile(CONFIG_PATH, 'utf8')) as Partial<LocalAIConfig>;
+    const raw = (await readSetting<Partial<LocalAIConfig>>(SETTING_KEY)) ?? {};
     return {
       enabled: typeof raw.enabled === 'boolean' ? raw.enabled : DEFAULT_CONFIG.enabled,
-      baseUrl: typeof raw.baseUrl === 'string' && /^https?:\/\//.test(raw.baseUrl) ? raw.baseUrl.replace(/\/+$/, '') : DEFAULT_CONFIG.baseUrl,
+      // An OLLAMA_URL set by the server admin (e.g. http://ollama:11434 in Docker)
+      // always wins over a value saved from the UI.
+      baseUrl: process.env.OLLAMA_URL
+        ? DEFAULT_CONFIG.baseUrl
+        : typeof raw.baseUrl === 'string' && /^https?:\/\//.test(raw.baseUrl)
+          ? raw.baseUrl.replace(/\/+$/, '')
+          : DEFAULT_CONFIG.baseUrl,
       model: typeof raw.model === 'string' && raw.model.trim() ? raw.model.trim() : null,
       timeoutMs:
         typeof raw.timeoutMs === 'number' && raw.timeoutMs >= 5_000 && raw.timeoutMs <= 600_000 ? raw.timeoutMs : DEFAULT_CONFIG.timeoutMs,
@@ -57,8 +62,7 @@ export async function saveAIConfig(patch: Partial<LocalAIConfig>): Promise<Local
     next.baseUrl = url;
   }
   if (typeof patch.timeoutMs === 'number' && patch.timeoutMs >= 5_000 && patch.timeoutMs <= 600_000) next.timeoutMs = patch.timeoutMs;
-  await fs.mkdir(path.dirname(CONFIG_PATH), { recursive: true });
-  await fs.writeFile(CONFIG_PATH, JSON.stringify(next, null, 2), 'utf8');
+  await writeSetting(SETTING_KEY, next);
   return next;
 }
 
@@ -82,6 +86,8 @@ export interface AIStatus {
   activeModel: string | null;
   error: string | null;
   checkedAt: string;
+  /** True on serverless hosting (Vercel), where a local model can't run. */
+  serverless: boolean;
 }
 
 async function fetchWithTimeout(url: string, init: RequestInit & { timeoutMs: number; signal?: AbortSignal }) {
@@ -121,7 +127,12 @@ export async function getAIStatus(): Promise<AIStatus> {
     activeModel: null,
     error: null,
     checkedAt: new Date().toISOString(),
+    serverless: !!process.env.VERCEL,
   };
+  // On Vercel there is no local Ollama unless the admin points OLLAMA_URL at one.
+  if (base.serverless && !process.env.OLLAMA_URL) {
+    return { ...base, error: 'Local AI is not available on Vercel hosting — the assistant runs in rules mode.' };
+  }
   try {
     const versionRes = await fetchWithTimeout(`${config.baseUrl}/api/version`, { timeoutMs: 2_500 });
     if (!versionRes.ok) throw new Error(`Ollama responded with HTTP ${versionRes.status}`);

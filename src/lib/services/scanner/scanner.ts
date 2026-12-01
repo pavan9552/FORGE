@@ -170,7 +170,7 @@ class ScannerService {
       where: {
         AND: [
           visibleFoodWhere(profileId),
-          { OR: [{ name: { contains: query } }, { brand: { contains: query } }] },
+          { OR: [{ name: { contains: query, mode: 'insensitive' } }, { brand: { contains: query, mode: 'insensitive' } }] },
         ],
       },
       orderBy: { name: 'asc' },

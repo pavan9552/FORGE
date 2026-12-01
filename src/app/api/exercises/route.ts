@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
       const where: Prisma.ExerciseWhereInput = {
         OR: [{ profileId: null }, { profileId }],
         ...(category ? { category } : {}),
-        ...(search ? { name: { contains: search } } : {}),
+        ...(search ? { name: { contains: search, mode: 'insensitive' } } : {}),
       };
 
       const exercises = await prisma.exercise.findMany({

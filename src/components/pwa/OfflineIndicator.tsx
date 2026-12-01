@@ -54,7 +54,7 @@ export function OfflineIndicator() {
       ) : (
         <>
           <WifiOff className="w-5 h-5 shrink-0 animate-pulse" />
-          <span className="font-medium flex-1">You're offline. Changes saved locally.</span>
+          <span className="font-medium flex-1">You&apos;re offline. New changes can&apos;t be saved until you reconnect.</span>
         </>
       )}
       {wasOffline && isOnline && (

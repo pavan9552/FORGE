@@ -3,8 +3,11 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  // Pooled connection for the app (Neon on Vercel provides both URLs).
+  url       = env("DATABASE_URL")
+  // Direct (unpooled) connection used by `prisma migrate`.
+  directUrl = env("DATABASE_URL_UNPOOLED")
 }
 
 model User {
@@ -658,4 +661,20 @@ model ChatMessage {
 
   @@index([profileId])
   @@index([createdAt])
+}
+
+// Small key/value store for server-side settings that used to live in files
+// (Local AI config, Apple Health token hashes) — serverless hosts like Vercel
+// have no writable disk.
+model AppSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+// Failed-login counters shared by all server instances (serverless-safe).
+model LoginThrottle {
+  key     String   @id // "ip:<address>" or "global"
+  count   Int
+  firstAt DateTime
 }

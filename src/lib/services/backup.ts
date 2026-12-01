@@ -2,38 +2,44 @@ import { prisma } from '@/lib/prisma';
 import { Prisma } from '@prisma/client';
 import { toDateKey } from '@/lib/dates';
 
+/**
+ * A single exported table row. On export these are Prisma model rows; on import they come from
+ * untrusted JSON, so restore narrows every value before use.
+ */
+export type BackupRow = Record<string, unknown>;
+
 export interface ExportData {
   version: string;
   exportedAt: string;
   profileId: string;
-  settings?: any;
-  profile?: any;
-  workouts?: any[];
-  workoutExercises?: any[];
-  meals?: any[];
-  mealFoods?: any[];
-  foods?: any[];
-  measurements?: any[];
-  progressPhotos?: any[];
-  cardioSessions?: any[];
-  stepsEntries?: any[];
-  waterEntries?: any[];
-  sleepEntries?: any[];
-  habits?: any[];
-  habitCompletions?: any[];
-  creatineEntries?: any[];
-  dailyCheckIns?: any[];
-  socialMeals?: any[];
-  personalRecords?: any[];
-  exerciseConfigs?: any[];
-  foodFavorites?: any[];
-  recipes?: any[];
-  recipeFoods?: any[];
-  workoutRoutines?: any[];
-  workoutRoutineExercises?: any[];
-  workoutSessions?: any[];
-  workoutSessionExercises?: any[];
-  workoutSets?: any[];
+  settings?: Record<string, unknown>;
+  profile?: Record<string, unknown>;
+  workouts?: BackupRow[];
+  workoutExercises?: BackupRow[];
+  meals?: BackupRow[];
+  mealFoods?: BackupRow[];
+  foods?: BackupRow[];
+  measurements?: BackupRow[];
+  progressPhotos?: BackupRow[];
+  cardioSessions?: BackupRow[];
+  stepsEntries?: BackupRow[];
+  waterEntries?: BackupRow[];
+  sleepEntries?: BackupRow[];
+  habits?: BackupRow[];
+  habitCompletions?: BackupRow[];
+  creatineEntries?: BackupRow[];
+  dailyCheckIns?: BackupRow[];
+  socialMeals?: BackupRow[];
+  personalRecords?: BackupRow[];
+  exerciseConfigs?: BackupRow[];
+  foodFavorites?: BackupRow[];
+  recipes?: BackupRow[];
+  recipeFoods?: BackupRow[];
+  workoutRoutines?: BackupRow[];
+  workoutRoutineExercises?: BackupRow[];
+  workoutSessions?: BackupRow[];
+  workoutSessionExercises?: BackupRow[];
+  workoutSets?: BackupRow[];
 }
 
 export interface BackupOptions {

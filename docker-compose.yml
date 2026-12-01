@@ -1,0 +1,68 @@
+# FORGE self-hosted stack.
+#   cp .env.example .env   # then fill it in (see DEPLOYMENT.md)
+#   docker compose up -d --build                 # app + HTTPS
+#   docker compose --profile ai up -d --build    # also run local AI (Ollama)
+services:
+  forge:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://forge:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/forge
+      DATABASE_URL_UNPOOLED: postgresql://forge:${POSTGRES_PASSWORD}@db:5432/forge
+      FORGE_DATA_DIR: /data
+      OLLAMA_URL: http://ollama:11434
+    volumes:
+      - forge-data:/data
+    expose:
+      - "3000"
+
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: forge
+      POSTGRES_DB: forge
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - forge-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U forge -d forge"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - forge
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      FORGE_DOMAIN: ${FORGE_DOMAIN:?Set FORGE_DOMAIN in .env}
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    profiles: ["ai"]
+    volumes:
+      - ollama-models:/root/.ollama
+    expose:
+      - "11434"
+
+volumes:
+  forge-data:
+  forge-db:
+  caddy-data:
+  caddy-config:
+  ollama-models:

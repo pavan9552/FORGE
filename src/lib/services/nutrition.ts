@@ -341,7 +341,7 @@ export const nutritionService = {
     const where: Prisma.FoodWhereInput = {
       AND: [
         visibleFoodWhere(profileId),
-        ...(options?.search ? [{ OR: [{ name: { contains: options.search } }, { brand: { contains: options.search } }] }] : []),
+        ...(options?.search ? [{ OR: [{ name: { contains: options.search, mode: 'insensitive' as const } }, { brand: { contains: options.search, mode: 'insensitive' as const } }] }] : []),
         ...(options?.categoryId ? [{ categoryId: options.categoryId }] : []),
         ...(options?.isCustom !== undefined ? [{ isCustom: options.isCustom }] : []),
       ],

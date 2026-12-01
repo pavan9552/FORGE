@@ -3,9 +3,11 @@
 // rows), but are always SERVED through GET /api/photos/file/[name] so that files
 // added after `next build` are still reachable under `next start`.
 import { join, resolve, sep, basename } from 'path';
-import { mkdir, unlink } from 'fs/promises';
+import { UPLOAD_DIR as CONFIGURED_UPLOAD_DIR } from '@/lib/paths';
+import { mkdir, readFile, unlink, writeFile } from 'fs/promises';
+import { del as blobDel, get as blobGet, put as blobPut } from '@vercel/blob';
 
-export const UPLOAD_DIR = resolve(process.cwd(), 'public', 'uploads', 'photos');
+export const UPLOAD_DIR = CONFIGURED_UPLOAD_DIR;
 export const MAX_PHOTO_BYTES = 15 * 1024 * 1024; // 15MB
 export const MAX_FILES_PER_UPLOAD = 10;
 
@@ -83,8 +85,60 @@ export function withServedUrls<T extends { url: string; thumbnailUrl?: string | 
   };
 }
 
-/** Delete a stored file; only ever touches files inside UPLOAD_DIR. Missing files are ignored. */
+// ---------------------------------------------------------------------------
+// Storage backends
+//  - Vercel / serverless: PRIVATE Vercel Blob (set BLOB_READ_WRITE_TOKEN). Files
+//    are only readable with the store token, i.e. through our authenticated
+//    /api/photos/file route.
+//  - Self-hosted / local: files in UPLOAD_DIR on disk.
+// ---------------------------------------------------------------------------
+
+export const usingBlobStorage = () => !!process.env.BLOB_READ_WRITE_TOKEN;
+const blobPath = (name: string) => `photos/${name}`;
+
+/** True when `name` is a safe stored-photo filename (no paths, allowed image extension). */
+export function isSafePhotoName(name: string): boolean {
+  if (!SAFE_NAME_RE.test(name) || name.includes('..')) return false;
+  return !!EXT_TO_MIME[name.split('.').pop()?.toLowerCase() ?? ''];
+}
+
+/** Store a new photo. Never overwrites an existing file. */
+export async function storeFile(name: string, data: Buffer, mime: string): Promise<void> {
+  if (!isSafePhotoName(name)) throw new Error('Invalid file name');
+  if (usingBlobStorage()) {
+    await blobPut(blobPath(name), data, { access: 'private', contentType: mime, addRandomSuffix: false, allowOverwrite: false });
+    return;
+  }
+  await ensureUploadDir();
+  await writeFile(join(UPLOAD_DIR, name), data, { flag: 'wx' });
+}
+
+/** Read a stored photo; null if it doesn't exist. */
+export async function readStoredFile(name: string): Promise<{ body: ReadableStream<Uint8Array> | Buffer; size: number | null } | null> {
+  if (!isSafePhotoName(name)) return null;
+  if (usingBlobStorage()) {
+    const res = await blobGet(blobPath(name), { access: 'private' });
+    if (!res || res.statusCode !== 200 || !res.stream) return null;
+    return { body: res.stream, size: res.blob?.size ?? null };
+  }
+  const full = resolveUploadFile(name);
+  if (!full) return null;
+  try {
+    const data = await readFile(full);
+    return { body: data, size: data.length };
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw err;
+  }
+}
+
+/** Delete a stored photo. Missing files are ignored; disk deletes never leave UPLOAD_DIR. */
 export async function deleteUploadFile(name: string): Promise<boolean> {
+  if (!isSafePhotoName(name)) return false;
+  if (usingBlobStorage()) {
+    await blobDel(blobPath(name));
+    return true;
+  }
   const full = resolveUploadFile(name);
   if (!full) return false;
   try {

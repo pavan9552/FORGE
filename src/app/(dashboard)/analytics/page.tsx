@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Line, Area, LineChart,
-  ComposedChart, Legend,
+  ComposedChart, Legend, type TooltipContentProps, type TooltipPayloadEntry,
 } from 'recharts';
 import { toDateKey, parseDateKey } from '@/lib/dates';
 
@@ -432,12 +432,12 @@ function ChartContainer({ title, children, className = '' }: { title: string; ch
   );
 }
 
-function CustomTooltip({ active, payload, label, labelFormatter }: any) {
+function CustomTooltip({ active, payload, label, labelFormatter }: Partial<Pick<TooltipContentProps, 'active' | 'payload' | 'label'>> & { labelFormatter?: (label: unknown) => string }) {
   if (active && payload && payload.length) {
     return (
       <div className="bg-slate-900 border border-slate-700 rounded-lg p-3 shadow-xl">
         <p className="text-slate-300 text-sm font-medium mb-2">{labelFormatter ? labelFormatter(label) : label}</p>
-        {payload.map((entry: any, index: number) => (
+        {payload.map((entry: TooltipPayloadEntry, index: number) => (
           <p key={index} className="text-white text-sm flex items-center gap-2">
             <span className="w-2 h-2 rounded-full" style={{ backgroundColor: entry.color }} />
             <span>{entry.name}: </span>

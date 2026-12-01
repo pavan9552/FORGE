@@ -5,13 +5,12 @@
  * Shortcut that reads Health samples and POSTs them to FORGE with a
  * per-profile token. FORGE never talks to HealthKit directly.
  *
- * Tokens are stored hashed (SHA-256) in data/integrations.json.
+ * Tokens are stored hashed (SHA-256) in the AppSetting table.
  */
-import { promises as fs } from 'fs';
-import path from 'path';
+import { readSetting, writeSetting } from '@/lib/appSettings';
 import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 
-const FILE = path.join(process.cwd(), 'data', 'integrations.json');
+const SETTING_KEY = 'integrations';
 
 interface TokenRecord {
   profileId: string;
@@ -27,7 +26,7 @@ interface Store {
 
 async function read(): Promise<Store> {
   try {
-    const s = JSON.parse(await fs.readFile(FILE, 'utf8')) as Partial<Store>;
+    const s = (await readSetting<Partial<Store>>(SETTING_KEY)) ?? {};
     return { appleHealth: Array.isArray(s.appleHealth) ? s.appleHealth : [] };
   } catch {
     return { appleHealth: [] };
@@ -35,8 +34,7 @@ async function read(): Promise<Store> {
 }
 
 async function write(store: Store) {
-  await fs.mkdir(path.dirname(FILE), { recursive: true });
-  await fs.writeFile(FILE, JSON.stringify(store, null, 2), 'utf8');
+  await writeSetting(SETTING_KEY, store);
 }
 
 const hash = (t: string) => createHash('sha256').update(t).digest('hex');

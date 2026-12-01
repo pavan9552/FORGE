@@ -137,7 +137,7 @@ export function PlateCalculator({ defaultWeight = 100, defaultUnit = 'kg' }: Pla
             onKeyDown={e => { if (e.key === 'Enter') commitTarget(); }}
             min={barbellWeight}
             step={unit === 'kg' ? 2.5 : 5}
-            className="flex-1 px-4 py-3 bg-slate-800 border border-slate-700 rounded-lg text-white text-xl font-mono text-center focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+            className="min-w-0 flex-1 px-3 py-2.5 bg-slate-800 border border-slate-700 rounded-lg text-white text-xl font-mono text-center focus:border-emerald-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
           />
           <button
             onClick={() => handleWeightChange(1)}

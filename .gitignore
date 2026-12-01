@@ -43,3 +43,7 @@ next-env.d.ts
 # FORGE local runtime data (local AI config)
 /data/
 /public/uploads/
+
+# Local SQLite databases contain personal data — never commit them
+*.db
+*.db-journal

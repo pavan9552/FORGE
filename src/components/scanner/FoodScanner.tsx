@@ -155,7 +155,7 @@ export function FoodScanner({ onAddToMeal, mealType, date }: FoodScannerProps) {
               onClick={() => setMode('search')}
             >
               <Search className="w-4 h-4" />
-              Search by name
+              By name
             </Button>
             <Button
               role="tab"
@@ -165,7 +165,7 @@ export function FoodScanner({ onAddToMeal, mealType, date }: FoodScannerProps) {
               onClick={() => setMode('barcode')}
             >
               <Barcode className="w-4 h-4" />
-              Barcode number
+              Barcode
             </Button>
           </div>
         </CardContent>

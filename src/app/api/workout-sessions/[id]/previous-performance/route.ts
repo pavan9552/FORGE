@@ -42,7 +42,7 @@ export async function GET(
     // Format as array of previous performances per exercise
     const performanceMap = new Map();
     previousSessions.forEach(ps => {
-      ps.exercises.forEach((ex: any) => {
+      ps.exercises.forEach((ex) => {
         if (!performanceMap.has(ex.exerciseId)) {
           performanceMap.set(ex.exerciseId, {
             exerciseId: ex.exerciseId,

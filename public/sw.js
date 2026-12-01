@@ -6,7 +6,7 @@
  * - /api/*: never cached — data must come from the local server so the UI never
  *   shows stale numbers as if they were current.
  */
-const VERSION = 'forge-v1';
+const VERSION = 'forge-v2';
 const STATIC_CACHE = `${VERSION}-static`;
 const PAGE_CACHE = `${VERSION}-pages`;
 const OFFLINE_HTML = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -41,7 +41,11 @@ self.addEventListener('fetch', (event) => {
         (hit) =>
           hit ||
           fetch(req).then((res) => {
-            if (res.ok) caches.open(STATIC_CACHE).then((c) => c.put(req, res.clone()));
+            // Clone synchronously: the original body is consumed by the page.
+            if (res.ok) {
+              const copy = res.clone();
+              event.waitUntil(caches.open(STATIC_CACHE).then((c) => c.put(req, copy)));
+            }
             return res;
           }),
       ),
@@ -53,7 +57,10 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          if (res.ok) caches.open(PAGE_CACHE).then((c) => c.put(req, res.clone()));
+          if (res.ok) {
+            const copy = res.clone();
+            event.waitUntil(caches.open(PAGE_CACHE).then((c) => c.put(req, copy)));
+          }
           return res;
         })
         .catch(() =>

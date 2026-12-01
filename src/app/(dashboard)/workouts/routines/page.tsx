@@ -1,9 +1,9 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, type ComponentProps } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
-import { Plus, Dumbbell, GitBranch, Layout, Grid, Zap, Edit, Copy, Trash2, AlertCircle } from 'lucide-react';
+import { Plus, Dumbbell, GitBranch, Layout, Grid, Zap, Edit, Copy, Trash2, AlertCircle, type LucideIcon } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui';
 import { Button } from '@/components/ui';
 import { Badge } from '@/components/ui';
@@ -50,7 +50,7 @@ export default function RoutinesPage() {
   const [error, setError] = useState<string | null>(null);
   // null = closed; 'new' = create; otherwise the routine being edited.
   const [builder, setBuilder] = useState<'new' | Routine | null>(null);
-  const [availableExercises, setAvailableExercises] = useState<any[]>([]);
+  const [availableExercises, setAvailableExercises] = useState<ComponentProps<typeof WorkoutRoutineBuilder>['availableExercises']>([]);
 
   const loadRoutines = useCallback(async () => {
     try {
@@ -325,7 +325,7 @@ function RoutineCard({ routine, onEdit, onDuplicate, onDelete, onStart }: Routin
   );
 }
 
-const typeIcons: Record<string, any> = {
+const typeIcons: Record<string, LucideIcon> = {
   push_pull_legs: GitBranch,
   upper_lower: Layout,
   full_body: Grid,

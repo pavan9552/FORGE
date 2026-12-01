@@ -283,7 +283,7 @@ export function WorkoutRoutineBuilder({
               <div className="text-center py-12">
                 <Dumbbell className="w-12 h-12 text-text-muted mx-auto mb-4" />
                 <p className="text-text-secondary mb-2">No exercises added yet</p>
-                <p className="text-sm text-text-muted mb-4">Click "Add Exercise" to start building your routine</p>
+                <p className="text-sm text-text-muted mb-4">Click &ldquo;Add Exercise&rdquo; to start building your routine</p>
                 <Button variant="secondary" onClick={() => setShowExerciseSelector(true)}>
                   <Plus className="w-4 h-4 mr-1" />
                   Add First Exercise

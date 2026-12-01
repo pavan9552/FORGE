@@ -2,12 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withProfile } from '@/lib/api-utils';
 import { photoService } from '@/lib/services';
 import { prisma } from '@/lib/prisma';
-import { writeFile } from 'fs/promises';
 import { randomBytes } from 'crypto';
 import { parseDateKey, endOfLocalDay } from '@/lib/dates';
 import {
-  ensureUploadDir,
-  uploadPath,
+  storeFile,
   deleteUploadFile,
   sniffImageMime,
   servedUrl,
@@ -116,7 +114,7 @@ export async function POST(request: NextRequest) {
     const heights = formData.getAll('heights');
 
     // Validate every file before writing anything.
-    const prepared: { buffer: Buffer; ext: string; width: number | null; height: number | null }[] = [];
+    const prepared: { buffer: Buffer; mime: string; ext: string; width: number | null; height: number | null }[] = [];
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
       if (!MIME_TO_EXT[file.type]) {
@@ -141,6 +139,7 @@ export async function POST(request: NextRequest) {
       }
       prepared.push({
         buffer,
+        mime: sniffed,
         ext: MIME_TO_EXT[sniffed],
         width: optPositiveInt(widths[i]),
         height: optPositiveInt(heights[i]),
@@ -161,13 +160,12 @@ export async function POST(request: NextRequest) {
       }),
     ]);
 
-    await ensureUploadDir();
     const written: string[] = [];
     const created = [];
     try {
       for (const p of prepared) {
         const filename = `${Date.now()}-${randomBytes(6).toString('hex')}.${p.ext}`;
-        await writeFile(uploadPath(filename), p.buffer, { flag: 'wx' });
+        await storeFile(filename, p.buffer, p.mime);
         written.push(filename);
 
         const photo = await photoService.create(profileId, {

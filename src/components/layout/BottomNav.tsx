@@ -7,6 +7,7 @@ import { LayoutGrid, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { ProfileSelector } from '@/components/profile/ProfileSelector';
 import { MOBILE_TABS, NAV_SECTIONS, SETTINGS_ITEM, activeHref } from './navigation';
+import { SignOutButton } from './SignOutButton';
 
 /**
  * Mobile navigation (<768px): a 5-slot tab bar (4 primary destinations + More).
@@ -128,6 +129,7 @@ export function BottomNav() {
                 >
                   <SETTINGS_ITEM.icon className="h-5 w-5" aria-hidden /> Settings
                 </Link>
+                <SignOutButton className="h-11 rounded-xl px-3 text-[15px]" />
                 <ProfileSelector onProfileSwitch={() => window.location.reload()} />
               </div>
             </div>

@@ -67,7 +67,7 @@ export default function CalculatorsPage() {
       </header>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 [&>*]:min-w-0">
           {tools.map((tool, index) => (
             <article
               key={tool.id}
@@ -95,7 +95,7 @@ export default function CalculatorsPage() {
             <BarChart2 className="w-5 h-5 text-emerald-400" />
             Quick Reference
           </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 [&>*]:min-w-0">
             <QuickReferenceCard
               title="Common Plate Combos (kg)"
               items={[60, 80, 100, 120, 140].map((w) => plateCombo(w, 'kg'))}

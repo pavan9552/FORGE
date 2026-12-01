@@ -12,7 +12,7 @@ export const exerciseService = {
       ...(profileId ? { OR: [{ profileId }, { profileId: null }] } : { profileId: null }),
       ...(options?.category ? { category: options.category } : {}),
       ...(options?.search ? {
-        name: { contains: options.search },
+        name: { contains: options.search, mode: 'insensitive' },
       } : {}),
     };
 
@@ -98,7 +98,7 @@ export const exerciseService = {
           { profileId }, // User's custom exercises
         ],
         AND: [
-          query ? { name: { contains: query } } : {},
+          query ? { name: { contains: query, mode: 'insensitive' } } : {},
           options?.category ? { category: options.category } : {},
           options?.equipment ? { equipment: options.equipment } : {},
         ],

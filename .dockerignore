@@ -1,0 +1,19 @@
+# Never bake personal data or secrets into the image.
+node_modules
+.next
+.git
+.env
+.env.*
+!.env.example
+*.db
+*.db-journal
+prisma/**/*.db
+data
+public/uploads
+*.log
+.claude
+.cursor
+.devin
+.agents
+tsconfig.tsbuildinfo
+prisma/migrations_legacy

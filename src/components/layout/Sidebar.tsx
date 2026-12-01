@@ -6,6 +6,7 @@ import { Dumbbell } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { ProfileSelector } from '@/components/profile/ProfileSelector';
 import { NAV_SECTIONS, SETTINGS_ITEM, activeHref, type NavItem } from './navigation';
+import { SignOutButton } from './SignOutButton';
 
 function NavLink({ item, active, compact }: { item: NavItem; active: boolean; compact: boolean }) {
   const Icon = item.icon;
@@ -68,6 +69,7 @@ export function Sidebar() {
         {renderNav(false)}
         <div className="space-y-1 border-t border-border-primary p-3">
           <NavLink item={SETTINGS_ITEM} active={current === SETTINGS_ITEM.href} compact={false} />
+          <SignOutButton />
           <ProfileSelector onProfileSwitch={() => window.location.reload()} />
         </div>
       </aside>
@@ -78,6 +80,7 @@ export function Sidebar() {
         {renderNav(true)}
         <div className="flex flex-col items-center gap-1 border-t border-border-primary py-3">
           <NavLink item={SETTINGS_ITEM} active={current === SETTINGS_ITEM.href} compact />
+          <SignOutButton compact />
         </div>
       </aside>
     </>

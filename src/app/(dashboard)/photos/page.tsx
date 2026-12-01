@@ -5,7 +5,7 @@ import { motion } from 'framer-motion';
 import { Image, Plus, Calendar, Search, Filter, ChevronLeft, ChevronRight, RotateCcw, Trash2, Download, Eye, Grid, Layout, TrendingUp, Camera, Upload, X, RefreshCw, Save } from 'lucide-react';
 import { Card, CardContent, CardHeader } from '@/components/ui';
 import { Button } from '@/components/ui';
-import { Badge } from '@/components/ui';
+import { Badge, type BadgeProps } from '@/components/ui';
 import { Input } from '@/components/ui';
 import { cn, formatDate } from '@/lib/utils';
 import { toDateKey, parseDateKey } from '@/lib/dates';
@@ -36,6 +36,41 @@ async function readErrorMessage(res: Response, fallback: string) {
     // non-JSON error body
   }
   return `${fallback} (HTTP ${res.status})`;
+}
+
+const MAX_EDGE_PX = 2560;
+const MAX_UPLOAD_BYTES = 4 * 1024 * 1024; // below Vercel's 4.5 MB request limit
+
+/**
+ * Downscale (longest edge ≤ 2560 px) and re-encode as JPEG in the browser so a
+ * single upload stays under hosting request limits. Small images that are
+ * already within limits are sent unchanged. Also strips EXIF/GPS metadata as a
+ * side effect of re-encoding.
+ */
+async function prepareForUpload(file: File): Promise<{ file: File; width: number | null; height: number | null }> {
+  const bitmap = await createImageBitmap(file).catch(() => null);
+  if (!bitmap) return { file, width: null, height: null };
+  const scale = Math.min(1, MAX_EDGE_PX / Math.max(bitmap.width, bitmap.height));
+  if (scale === 1 && file.size <= MAX_UPLOAD_BYTES && file.type === 'image/jpeg') {
+    const out = { file, width: bitmap.width, height: bitmap.height };
+    bitmap.close();
+    return out;
+  }
+  const w = Math.round(bitmap.width * scale);
+  const h = Math.round(bitmap.height * scale);
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  canvas.getContext('2d')!.drawImage(bitmap, 0, 0, w, h);
+  bitmap.close();
+  for (const quality of [0.86, 0.75, 0.6]) {
+    const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/jpeg', quality));
+    if (blob && blob.size <= MAX_UPLOAD_BYTES) {
+      const name = file.name.replace(/\.[^.]+$/, '') + '.jpg';
+      return { file: new File([blob], name, { type: 'image/jpeg' }), width: w, height: h };
+    }
+  }
+  throw new Error(`"${file.name}" is too large to upload even after compression.`);
 }
 
 function getImageSize(file: File): Promise<{ width: number; height: number } | null> {
@@ -173,7 +208,7 @@ function PhotoModal({ photo, onClose }: { photo: ProgressPhoto | null; onClose: 
             <div>
               <h3 className="text-xl font-bold text-text-primary">{photo.label}</h3>
               <div className="flex items-center gap-2 mt-1">
-                <Badge variant={typeColors[photo.type] as any} size="sm">{typeLabels[photo.type] || photo.type}</Badge>
+                <Badge variant={typeColors[photo.type] as BadgeProps['variant']} size="sm">{typeLabels[photo.type] || photo.type}</Badge>
                 <span className="text-text-muted">{formatDate(photo.date)}</span>
               </div>
             </div>
@@ -723,28 +758,29 @@ export default function PhotosPage() {
   };
 
   const handleUpload = async (files: File[], type: string, label: string, notes: string, tags: string, date: string) => {
-    const sizes = await Promise.all(files.map(getImageSize));
-    const formData = new FormData();
-    files.forEach((file, i) => {
-      formData.append('files', file);
-      formData.append('widths', sizes[i] ? String(sizes[i]!.width) : '');
-      formData.append('heights', sizes[i] ? String(sizes[i]!.height) : '');
-    });
-    formData.append('type', type);
-    formData.append('label', label);
-    formData.append('notes', notes);
-    formData.append('tags', tags);
-    formData.append('date', date);
-
-    const res = await fetch('/api/photos', {
-      method: 'POST',
-      body: formData,
-    });
-
-    if (!res.ok) throw new Error(await readErrorMessage(res, 'Upload failed'));
-
-    const newPhotos: ProgressPhoto[] = await res.json();
-    setPhotos(prev => [...newPhotos, ...prev].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()));
+    // One request per photo (each compressed below the hosting request limit).
+    const added: ProgressPhoto[] = [];
+    try {
+      for (const original of files) {
+        const prepared = await prepareForUpload(original);
+        const formData = new FormData();
+        formData.append('files', prepared.file);
+        formData.append('widths', prepared.width ? String(prepared.width) : '');
+        formData.append('heights', prepared.height ? String(prepared.height) : '');
+        formData.append('type', type);
+        formData.append('label', label);
+        formData.append('notes', notes);
+        formData.append('tags', tags);
+        formData.append('date', date);
+        const res = await fetch('/api/photos', { method: 'POST', body: formData });
+        if (!res.ok) throw new Error(await readErrorMessage(res, `Upload of "${original.name}" failed`));
+        added.push(...((await res.json()) as ProgressPhoto[]));
+      }
+    } finally {
+      if (added.length) {
+        setPhotos(prev => [...added, ...prev].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()));
+      }
+    }
   };
 
   const handleDelete = async (id: string) => {

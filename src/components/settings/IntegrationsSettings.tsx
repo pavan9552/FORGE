@@ -124,6 +124,10 @@ export function IntegrationsSettings() {
         <summary className="cursor-pointer text-[14px] font-medium text-text-primary">Set up the Shortcut</summary>
         <ol className="mt-2 list-decimal space-y-1.5 pl-5">
           <li>Your phone must reach this computer: open FORGE on the phone using this computer’s network address (not “localhost”).</li>
+          <li>
+            Windows blocks incoming connections on networks marked <em>Public</em>. Only on your own home network: set it to <em>Private</em> and allow
+            Node.js through Windows Firewall for private networks. FORGE’s other pages have no login, so never open it on public Wi-Fi.
+          </li>
           <li>In the Shortcuts app create a shortcut with <em>Find Health Samples</em> actions for Steps (today, sum), Weight (latest), Sleep Analysis and Water.</li>
           <li>
             Add <em>Get Contents of URL</em>: method <strong>POST</strong>, URL{' '}

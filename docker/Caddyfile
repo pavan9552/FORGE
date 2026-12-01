@@ -1,0 +1,12 @@
+# Automatic HTTPS (Let's Encrypt) for your domain. FORGE_DOMAIN comes from .env.
+{$FORGE_DOMAIN} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+	request_body {
+		max_size 100MB
+	}
+	reverse_proxy forge:3000
+}

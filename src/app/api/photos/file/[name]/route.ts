@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { readFile } from 'fs/promises';
 import { withProfile } from '@/lib/api-utils';
 import { prisma } from '@/lib/prisma';
-import { EXT_TO_MIME, resolveUploadFile } from '../../_storage';
+import { EXT_TO_MIME, isSafePhotoName, readStoredFile } from '../../_storage';
 
 // Streams an uploaded progress photo. Only files referenced by a photo row
 // belonging to the active profile are served.
@@ -13,8 +12,7 @@ export async function GET(
   return withProfile(request, async (profileId) => {
     const { name: rawName } = await params;
     const name = decodeURIComponent(rawName);
-    const full = resolveUploadFile(name);
-    if (!full) {
+    if (!isSafePhotoName(name)) {
       return NextResponse.json({ error: 'Not found' }, { status: 404 });
     }
 
@@ -33,19 +31,18 @@ export async function GET(
       return NextResponse.json({ error: 'Not found' }, { status: 404 });
     }
 
-    let data: Buffer;
-    try {
-      data = await readFile(full);
-    } catch {
+    const file = await readStoredFile(name);
+    if (!file) {
       return NextResponse.json({ error: 'File missing' }, { status: 404 });
     }
 
     const ext = name.split('.').pop()!.toLowerCase();
-    return new NextResponse(new Uint8Array(data), {
+    const body = Buffer.isBuffer(file.body) ? new Uint8Array(file.body) : file.body;
+    return new NextResponse(body, {
       status: 200,
       headers: {
         'Content-Type': EXT_TO_MIME[ext],
-        'Content-Length': String(data.length),
+        ...(file.size !== null ? { 'Content-Length': String(file.size) } : {}),
         'Cache-Control': 'private, max-age=31536000, immutable',
         'X-Content-Type-Options': 'nosniff',
         'Content-Security-Policy': "default-src 'none'",

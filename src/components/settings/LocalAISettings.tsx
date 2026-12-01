@@ -15,6 +15,7 @@ interface AIStatus {
   activeModel: string | null;
   error: string | null;
   checkedAt: string;
+  serverless?: boolean;
 }
 
 type TestResult = { ok: true; model: string; reply: string; latencyMs: number } | { ok: false; error: string; latencyMs: number };
@@ -198,7 +199,14 @@ export function LocalAISettings() {
         </p>
       )}
 
-      {(!status?.reachable || (status && status.models.length === 0)) && (
+      {status?.serverless && !status.reachable && (
+        <p className="rounded-xl border border-white/[0.08] p-3 text-sm text-white/70">
+          FORGE is running on Vercel, which can’t run a local AI model. Logging, your-data questions and built-in coaching answers work as normal.
+          To use local AI, self-host FORGE with Docker (see DEPLOYMENT.md).
+        </p>
+      )}
+
+      {!status?.serverless && (!status?.reachable || (status && status.models.length === 0)) && (
         <div className="space-y-3 rounded-xl border border-white/[0.08] p-3 text-sm text-white/70">
           <p className="font-medium text-white">Set up local AI (optional)</p>
           <ol className="list-decimal space-y-1.5 pl-5">

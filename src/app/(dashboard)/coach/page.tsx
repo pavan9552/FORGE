@@ -7,6 +7,8 @@ import { motion } from 'framer-motion';
 import {
   Bot, MessageSquare, Target, Zap, TrendingUp, Brain, Lightbulb, CheckCircle, AlertCircle, Clock, Dumbbell, Apple, Moon, Heart, Trophy, Sparkles, ArrowRight, User, Droplets, Flame, ChevronDown, ChevronUp, RefreshCw
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import type { ProgressionAnalysis } from '@/lib/services/progression';
 import { Card, CardContent, CardHeader } from '@/components/ui';
 import { Button } from '@/components/ui';
 import { Badge } from '@/components/ui';
@@ -30,7 +32,7 @@ interface CoachInsight {
   dataPoints: DataPoint[];
   actionable: boolean;
   action?: string;
-  relatedData?: Record<string, any>;
+  relatedData?: Record<string, unknown>;
 }
 
 interface WeeklySummary {
@@ -113,7 +115,7 @@ interface CoachData {
   insights: CoachInsight[];
   summary: WeeklySummary;
   profile: UserProfile;
-  progressions: any[];
+  progressions: ProgressionAnalysis[];
 }
 
 interface ChatMessage {
@@ -123,7 +125,7 @@ interface ChatMessage {
 }
 
 function getIconForType(type: string) {
-  const icons: Record<string, any> = {
+  const icons: Record<string, LucideIcon> = {
     progressive_overload: Dumbbell,
     protein: Apple,
     consistency: Target,

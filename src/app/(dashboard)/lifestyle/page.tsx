@@ -342,15 +342,15 @@ function HabitCard({ habit, pending, onToggle, onEdit, onDelete }: {
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
       <Card variant="hover" className="overflow-hidden">
         <CardContent className="p-5">
-          <div className="flex items-start justify-between">
+          <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3 flex-1 min-w-0">
               <div className="w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0" style={{ backgroundColor: styles.bg }}>
                 <Icon className="w-6 h-6" style={{ color: styles.text }} />
               </div>
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <h3 className="font-bold text-text-primary truncate">{habit.name}</h3>
-                  {habit.description && <span className="text-xs text-text-muted px-2 py-0.5 rounded bg-bg-tertiary truncate">{habit.description}</span>}
+                <div className="min-w-0">
+                  <h3 className="truncate text-[15px] font-semibold text-text-primary">{habit.name}</h3>
+                  {habit.description && <p className="truncate text-[13px] text-text-muted">{habit.description}</p>}
                 </div>
                 <p className="text-sm text-text-secondary">Target: {habit.targetCount} {habit.unit || 'times'} • {habit.frequency}</p>
                 <div className="mt-2 flex items-center gap-2">
@@ -362,7 +362,7 @@ function HabitCard({ habit, pending, onToggle, onEdit, onDelete }: {
                 </div>
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2">
               <Button variant={completedToday ? 'ghost' : 'secondary'} size="sm" className="h-8" disabled={pending} onClick={() => onToggle(habit)} aria-label={completedToday ? 'Mark not done' : 'Mark done'}>
                 {pending ? '…' : completedToday ? <Check className="w-4 h-4" /> : 'Mark Done'}
               </Button>
@@ -746,7 +746,7 @@ function WaterCard({ current, goal, canUndo, onAdd, onUndo, onSetGoal }: {
             ) : (
               <p className="text-sm text-text-muted">
                 {current.toFixed(2)}L / {goal}L
-                <button type="button" className="ml-2 text-accent-blue hover:underline" onClick={() => { setGoalInput(String(goal)); setEditingGoal(true); }}>Edit goal</button>
+                <button type="button" className="ml-1 inline-flex min-h-[32px] items-center rounded-md px-2 text-accent-blue hover:underline" onClick={() => { setGoalInput(String(goal)); setEditingGoal(true); }}>Edit goal</button>
               </p>
             )}
           </div>

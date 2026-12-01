@@ -384,7 +384,7 @@ export default function ProgressPage() {
       ) : measurements.length > 0 && (
         <>
           {/* Key Metrics */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 xl:grid-cols-6 gap-4">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-6 [&>*]:min-w-0">
             {summary.map((metric, index) => {
               const good = metric.change === null || metric.change === 0 || metric.lowerIsBetter === null
                 ? null
@@ -393,15 +393,15 @@ export default function ProgressPage() {
               return (
                 <motion.div key={metric.key} initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, delay: 0.05 * index }}>
                   <Card variant="hover">
-                    <CardContent className="p-5">
-                      <div className="flex items-center gap-2">
-                        <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style={{ backgroundColor: `var(--color-accent-${metric.color}-bg)` }}>
+                    <CardContent className="p-3.5 sm:p-5">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <div className="hidden h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl min-[380px]:flex" style={{ backgroundColor: `var(--color-accent-${metric.color}-bg)` }}>
                           <Icon className="w-5 h-5" style={{ color: `var(--color-accent-${metric.color})` }} />
                         </div>
                         <div className="min-w-0">
                           <p className="text-xs font-medium text-text-muted uppercase tracking-wider truncate">{metric.label}</p>
-                          <div className="flex items-baseline gap-1">
-                            <p className="text-2xl font-bold text-text-primary">{fmtNum(metric.current)}</p>
+                          <div className="flex flex-wrap items-baseline gap-x-1">
+                            <p className="text-[22px] font-semibold tabular-nums text-text-primary">{fmtNum(metric.current)}</p>
                             <span className="text-sm text-text-muted">{metric.unit}</span>
                           </div>
                         </div>
@@ -540,9 +540,9 @@ export default function ProgressPage() {
 
           {/* Measurement History */}
           <div>
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-xl font-bold text-text-primary">Measurement History</h2>
-              <div className="flex items-center gap-2">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-[20px] font-semibold text-text-primary">Measurement History</h2>
+              <div className="flex flex-wrap items-center gap-2">
                 <Button variant="ghost" size="sm" onClick={exportCsv}>
                   <Download className="w-4 h-4 mr-1" />
                   Export CSV

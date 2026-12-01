@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, type ComponentProps } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, AlertCircle } from 'lucide-react';
 import { Button } from '@/components/ui';
@@ -14,7 +14,7 @@ async function readJson(res: Response) {
 
 export default function NewRoutinePage() {
   const router = useRouter();
-  const [availableExercises, setAvailableExercises] = useState<any[]>([]);
+  const [availableExercises, setAvailableExercises] = useState<ComponentProps<typeof WorkoutRoutineBuilder>['availableExercises']>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 

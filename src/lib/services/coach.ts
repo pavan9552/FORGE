@@ -1,6 +1,8 @@
 import { prisma } from '@/lib/prisma';
+import { toDateKey } from '@/lib/dates';
 import type { Prisma } from '@prisma/client';
 import { analyzeProgression, getAllExerciseProgressions } from './progression';
+import type { ProgressionAnalysis } from './progression';
 
 export interface CoachInsight {
   id: string;
@@ -11,7 +13,7 @@ export interface CoachInsight {
   dataPoints: DataPoint[];
   actionable: boolean;
   action?: string;
-  relatedData?: Record<string, any>;
+  relatedData?: Record<string, unknown> | WeeklySummary;
 }
 
 export interface DataPoint {
@@ -161,6 +163,7 @@ async function getWorkoutData(profileId: string, days: number) {
       exercises: {
         include: {
           sets: true,
+          exercise: { select: { name: true } },
         },
       },
       routine: { select: { id: true, name: true } },
@@ -316,17 +319,32 @@ async function getSocialMealsData(profileId: string, days: number) {
   });
 }
 
+type WorkoutData = Awaited<ReturnType<typeof getWorkoutData>>;
+type NutritionData = Awaited<ReturnType<typeof getNutritionData>>;
+type CardioData = Awaited<ReturnType<typeof getCardioData>>;
+type StepsData = Awaited<ReturnType<typeof getStepsData>>;
+type SleepData = Awaited<ReturnType<typeof getSleepData>>;
+type WaterData = Awaited<ReturnType<typeof getWaterData>>;
+type HabitsData = Awaited<ReturnType<typeof getHabitsData>>;
+type WeightData = Awaited<ReturnType<typeof getWeightData>>;
+type CheckInData = Awaited<ReturnType<typeof getCheckInData>>;
+type SocialMealsData = Awaited<ReturnType<typeof getSocialMealsData>>;
+type WorkoutSetRow = WorkoutData[number]['exercises'][number]['sets'][number];
+type HabitCompletionRow = HabitsData[number]['completions'][number];
+// Fields read below that are not part of the Prisma models (they are always
+// undefined at runtime). Typed as optional to keep existing behaviour intact.
+
 function calculateWeeklySummary(
-  workouts: any[],
-  nutrition: any[],
-  cardio: any[],
-  steps: any[],
-  sleep: any[],
-  water: any[],
-  habits: any[],
-  weight: any[],
-  checkIns: any[],
-  socialMeals: any[],
+  workouts: WorkoutData,
+  nutrition: NutritionData,
+  cardio: CardioData,
+  steps: StepsData,
+  sleep: SleepData,
+  water: WaterData,
+  habits: HabitsData,
+  weight: WeightData,
+  checkIns: CheckInData,
+  socialMeals: SocialMealsData,
   profile: UserProfile
 ): WeeklySummary {
   const now = new Date();
@@ -359,24 +377,21 @@ function calculateWeeklySummary(
       }
     }
     if (session.duration) totalDuration += session.duration;
-    if (session.avgRPE) {
-      totalRPE += session.avgRPE;
+    if (session.rpe) {
+      totalRPE += session.rpe;
       rpeCount++;
     }
   }
 
   const nutritionByDay = new Map<string, { calories: number; protein: number; carbs: number; fat: number }>();
   for (const meal of thisWeekNutrition) {
-    const dayKey = meal.date.toISOString().split('T')[0];
+    // Local calendar day; meal totals are kept in sync with their food items.
+    const dayKey = toDateKey(meal.date);
     const existing = nutritionByDay.get(dayKey) || { calories: 0, protein: 0, carbs: 0, fat: 0 };
-    for (const mf of meal.foods) {
-      if (!mf.food) continue;
-      const qty = mf.quantity / (mf.food.servingSize || 100);
-      existing.calories += (mf.food.calories || 0) * qty;
-      existing.protein += (mf.food.protein || 0) * qty;
-      existing.carbs += (mf.food.carbs || 0) * qty;
-      existing.fat += (mf.food.fat || 0) * qty;
-    }
+    existing.calories += meal.calories || 0;
+    existing.protein += meal.protein || 0;
+    existing.carbs += meal.carbs || 0;
+    existing.fat += meal.fat || 0;
     nutritionByDay.set(dayKey, existing);
   }
 
@@ -415,7 +430,7 @@ function calculateWeeklySummary(
       const daysSinceStart = Math.max(1, Math.ceil((now.getTime() - new Date(habit.startDate).getTime()) / (1000 * 60 * 60 * 24)));
       const expected = Math.ceil(daysSinceStart / (habit.frequency === 'daily' ? 1 : 7)) * habit.targetCount;
       totalExpected += expected;
-      totalCompletions += habit.completions.reduce((a: number, c: any) => a + c.count, 0);
+      totalCompletions += habit.completions.reduce((a: number, c: HabitCompletionRow) => a + c.count, 0);
     }
     habitCompletionRate = totalExpected > 0 ? Math.round((totalCompletions / totalExpected) * 100) : 0;
   }
@@ -514,16 +529,16 @@ function calculateRollingAverage(values: number[], window: number): number[] {
 function generateInsights(
   profile: UserProfile,
   summary: WeeklySummary,
-  allWorkouts: any[],
-  allNutrition: any[],
-  allCardio: any[],
-  allSteps: any[],
-  allSleep: any[],
-  allWater: any[],
-  allHabits: any[],
-  allWeight: any[],
-  allCheckIns: any[],
-  progressionAnalyses: any[]
+  allWorkouts: WorkoutData,
+  allNutrition: NutritionData,
+  allCardio: CardioData,
+  allSteps: StepsData,
+  allSleep: SleepData,
+  allWater: WaterData,
+  allHabits: HabitsData,
+  allWeight: WeightData,
+  allCheckIns: CheckInData,
+  progressionAnalyses: ProgressionAnalysis[]
 ): CoachInsight[] {
   const insights: CoachInsight[] = [];
   const now = new Date();
@@ -817,7 +832,7 @@ function generateInsights(
   let pushVolume = 0, pullVolume = 0, legVolume = 0;
   for (const session of allWorkouts.slice(0, 10)) {
     for (const ex of session.exercises) {
-      const exVolume = ex.sets.filter((s: any) => s.completed && !s.isWarmup).reduce((sum: number, s: any) => sum + s.weight * s.reps, 0);
+      const exVolume = ex.sets.filter((s: WorkoutSetRow) => s.completed && !s.isWarmup).reduce((sum: number, s: WorkoutSetRow) => sum + s.weight * s.reps, 0);
       const name = ex.exercise?.name || '';
       if (pushExercises.some(p => name.includes(p))) pushVolume += exVolume;
       else if (pullExercises.some(p => name.includes(p))) pullVolume += exVolume;
@@ -927,21 +942,21 @@ function generateInsights(
   return insights;
 }
 
-function calculateVolumeTrend(workouts: any[]): number {
+function calculateVolumeTrend(workouts: WorkoutData): number {
   if (workouts.length < 4) return 0;
   const recent = workouts.slice(0, 4);
   const older = workouts.slice(4, 8);
   if (older.length === 0) return 0;
 
   const recentVol = recent.reduce((sum, s) => {
-    return sum + s.exercises.reduce((es: number, ex: any) => {
-      return es + ex.sets.filter((set: any) => set.completed && !set.isWarmup).reduce((vs: number, set: any) => vs + set.weight * set.reps, 0);
+    return sum + s.exercises.reduce((es: number, ex: WorkoutData[number]['exercises'][number]) => {
+      return es + ex.sets.filter((set: WorkoutSetRow) => set.completed && !set.isWarmup).reduce((vs: number, set: WorkoutSetRow) => vs + set.weight * set.reps, 0);
     }, 0);
   }, 0) / recent.length;
 
   const olderVol = older.reduce((sum, s) => {
-    return sum + s.exercises.reduce((es: number, ex: any) => {
-      return es + ex.sets.filter((set: any) => set.completed && !set.isWarmup).reduce((vs: number, set: any) => vs + set.weight * set.reps, 0);
+    return sum + s.exercises.reduce((es: number, ex: WorkoutData[number]['exercises'][number]) => {
+      return es + ex.sets.filter((set: WorkoutSetRow) => set.completed && !set.isWarmup).reduce((vs: number, set: WorkoutSetRow) => vs + set.weight * set.reps, 0);
     }, 0);
   }, 0) / older.length;
 
@@ -955,7 +970,7 @@ export async function generateCoachInsights(profileId: string, options?: {
   insights: CoachInsight[];
   summary: WeeklySummary;
   profile: UserProfile;
-  progressions: any[];
+  progressions: ProgressionAnalysis[];
 }> {
   const days = options?.days || 30;
   const includeProgressions = options?.includeProgressions !== false;
@@ -986,7 +1001,7 @@ export async function generateCoachInsights(profileId: string, options?: {
     getSocialMealsData(profileId, days),
   ]);
 
-  let progressions: any[] = [];
+  let progressions: ProgressionAnalysis[] = [];
   if (includeProgressions) {
     progressions = await getAllExerciseProgressions(profileId, { lookbackSessions: 10 });
   }

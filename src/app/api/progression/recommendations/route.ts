@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { unstable_rethrow } from 'next/navigation';
 import { withProfile } from '@/lib/api-utils';
 import { prisma } from '@/lib/prisma';
 import { analyzeProgression, getAllExerciseProgressions } from '@/lib/services/progression';
@@ -35,6 +36,7 @@ export async function GET(request: NextRequest) {
 
       return NextResponse.json({ error: 'exerciseId or all=true required' }, { status: 400 });
     } catch (error) {
+      unstable_rethrow(error);
       if (error instanceof ServiceError) {
         return NextResponse.json({ error: error.message }, { status: error.status });
       }

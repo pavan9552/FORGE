@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { unstable_rethrow } from 'next/navigation';
 import { withProfile } from '@/lib/api-utils';
 import { BackupService, type CSVExportResult } from '@/lib/services/backup';
 
@@ -47,6 +48,7 @@ export async function GET(request: NextRequest) {
         },
       });
     } catch (error) {
+      unstable_rethrow(error);
       console.error('Error exporting CSV:', error);
       return NextResponse.json({ error: 'Failed to export CSV' }, { status: 500 });
     }

@@ -5,7 +5,7 @@ import { Camera, Upload, Loader2, Info, Search, Dumbbell, Target, Zap, BookOpen,
 import { Button } from '@/components/ui';
 import { Card, CardContent, CardHeader } from '@/components/ui';
 import { Input } from '@/components/ui';
-import { Badge } from '@/components/ui';
+import { Badge, type BadgeProps } from '@/components/ui';
 import { cn } from '@/lib/utils';
 
 interface ScannedEquipment {
@@ -43,7 +43,7 @@ const EquipmentTypeIcon = ({ type }: { type: string }) => {
   };
   const Icon = icons[info.icon] || Dumbbell;
   return (
-    <Badge variant={info.color as any} size="sm" className="gap-1">
+    <Badge variant={info.color as BadgeProps['variant']} size="sm" className="gap-1">
       <Icon className="w-3 h-3" />
       {info.label}
     </Badge>
