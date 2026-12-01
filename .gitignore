@@ -47,3 +47,4 @@ next-env.d.ts
 # Local SQLite databases contain personal data — never commit them
 *.db
 *.db-journal
+!.env.example
