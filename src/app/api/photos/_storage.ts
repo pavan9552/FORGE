@@ -93,7 +93,10 @@ export function withServedUrls<T extends { url: string; thumbnailUrl?: string | 
 //  - Self-hosted / local: files in UPLOAD_DIR on disk.
 // ---------------------------------------------------------------------------
 
-export const usingBlobStorage = () => !!process.env.BLOB_READ_WRITE_TOKEN;
+// Vercel connects Blob stores via OIDC by default (BLOB_STORE_ID + an
+// auto-rotated VERCEL_OIDC_TOKEN, read by the SDK); a static read-write token
+// is only added if you opt in. Either one means "use Blob".
+export const usingBlobStorage = () => !!(process.env.BLOB_STORE_ID || process.env.BLOB_READ_WRITE_TOKEN);
 const blobPath = (name: string) => `photos/${name}`;
 
 /** True when `name` is a safe stored-photo filename (no paths, allowed image extension). */

@@ -35,9 +35,21 @@ The project now uses Postgres everywhere, so your local copy needs a Postgres da
 
 ## 3. Add the database (Neon)
 
-1. In the project: **Storage → Create Database → Neon (Serverless Postgres)** → pick the region closest to you → **Connect** to this project, for all environments.
-2. Vercel adds `DATABASE_URL` (pooled) and `DATABASE_URL_UNPOOLED` (direct) to the project's environment variables. FORGE uses exactly these two names.
-3. For local development, open the database in the Neon console and create a **branch** called `dev`. Copy its pooled and direct connection strings into your local `.env`:
+1. Open your project on vercel.com → **Storage** tab → **Create Database** → choose **Neon** (Serverless Postgres) → **Continue**.
+2. If asked, choose **Create New Neon Account** → **Continue** → pick your team → **Continue**.
+3. **Configuration and Plan:**
+   - **Region:** the one closest to you (e.g. Singapore `ap-southeast-1` or Mumbai if offered, for India).
+   - **Auth:** turn it **off**. FORGE has its own login and doesn't use Neon's.
+   - **Realtime:** leave off.
+   - **Plan:** Free. Then **Continue** → **Create**.
+4. When "Your Neon database is ready" appears → **Continue** → **Connect a Project**:
+   - Project: **forge**.
+   - Environments: **Production** and **Preview** (add **Development** too if you'll use the Vercel CLI locally).
+   - **Custom Prefix:** leave **empty**. FORGE expects the plain names `DATABASE_URL` and `DATABASE_URL_UNPOOLED`.
+   - Leave **Sensitive** on → **Connect**.
+5. Check: project **Settings → Environment Variables** now lists `DATABASE_URL` and `DATABASE_URL_UNPOOLED`, among others.
+6. **Connection string for your PC** (needed for step 7 and local development): Storage → your database → **Open in Neon** → **Connect** button → toggle **Connection pooling** off for the direct string or on for the pooled one → copy. Because the Vercel variables are Sensitive, you can't read them back in Vercel; the Neon console is where you copy them.
+7. Optional, for local development: in the Neon console create a **branch** named `dev` and put its two strings in your PC's `.env`:
    ```
    DATABASE_URL=postgresql://...pooled...?sslmode=require
    DATABASE_URL_UNPOOLED=postgresql://...direct...?sslmode=require
@@ -45,8 +57,9 @@ The project now uses Postgres everywhere, so your local copy needs a Postgres da
 
 ## 4. Add photo storage (Vercel Blob)
 
-1. **Storage → Create → Blob** → access **Private** → **Connect** to this project.
-2. Vercel adds `BLOB_READ_WRITE_TOKEN`. When it's present, FORGE stores photos in Blob. Files are private and only served through FORGE's signed-in photo route.
+1. **Storage** tab → **Create** → **Blob** → name it `forge-photos` → access **Private** (this can't be changed later) → choose the same region as the database → **Create**.
+2. **Connect to Project** → **forge** → Production and Preview → **Connect**. The default connection (OIDC) is fine and the most secure: Vercel adds `BLOB_STORE_ID` and rotates the credentials automatically. You don't need the optional read-write token.
+3. Check: **Settings → Environment Variables** lists `BLOB_STORE_ID`.
 
 ## 5. Set your login
 
@@ -111,6 +124,6 @@ Push to GitHub. Vercel builds and deploys automatically, and new database migrat
 | Site shows "Login isn't configured" | `FORGE_PASSWORD_HASH` / `FORGE_SESSION_SECRET` missing for this environment (step 5), then redeploy. |
 | Error mentioning `prepared statement "s0" already exists` | Add `&pgbouncer=true` to the end of `DATABASE_URL` in Vercel, then redeploy. |
 | Import says "Target database is not empty" | You signed in before importing. In the Neon console, reset the branch (or create a fresh one and reconnect it), redeploy, then import before signing in. |
-| Photo upload fails | Check `BLOB_READ_WRITE_TOKEN` exists (step 4) and the Blob store is **Private**. |
+| Photo upload fails | Check `BLOB_STORE_ID` (or `BLOB_READ_WRITE_TOKEN`) exists for this environment (step 4) and the store is **Private**; redeploy after connecting. |
 | "Too many failed attempts" | Wait 15 minutes. The limit applies to everyone, including you. |
 | Assistant shows "Local AI is not available on Vercel" | Expected. See the note at the top. |
