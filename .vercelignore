@@ -1,0 +1,17 @@
+# Keep personal data and secrets on this PC — never upload them.
+.env
+.env.*
+!.env.example
+*.db
+*.db-journal
+prisma/**/*.db
+data
+backups
+public/uploads
+*.log
+.claude
+.cursor
+.devin
+.agents
+.vercelignore
+test-password.txt

@@ -1,0 +1,15 @@
+-- AlterTable
+ALTER TABLE "Exercise" ADD COLUMN     "aliases" TEXT,
+ADD COLUMN     "animationId" TEXT,
+ADD COLUMN     "bodyPosition" TEXT,
+ADD COLUMN     "difficulty" TEXT,
+ADD COLUMN     "formCues" TEXT,
+ADD COLUMN     "grip" TEXT,
+ADD COLUMN     "has3DAnimation" BOOLEAN NOT NULL DEFAULT false,
+ADD COLUMN     "motivationHero" TEXT,
+ADD COLUMN     "movementPattern" TEXT,
+ADD COLUMN     "parentId" TEXT,
+ADD COLUMN     "progressions" TEXT,
+ADD COLUMN     "regressions" TEXT,
+ADD COLUMN     "secondaryMuscles" TEXT,
+ADD COLUMN     "stance" TEXT;
