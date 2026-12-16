@@ -1,0 +1,8 @@
+{
+  "version": 2,
+  "env": {
+    "DATABASE_URL": "postgresql://forge:forge_dev_123@localhost:5432/forge_dev?schema=public",
+    "DATABASE_URL_UNPOOLED": "postgresql://forge:forge_dev_123@localhost:5432/forge_dev?schema=public",
+    "FORGE_DOMAIN": "forge.example.com"
+  }
+}
