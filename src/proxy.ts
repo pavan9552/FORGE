@@ -24,6 +24,20 @@ function sameOrigin(req: NextRequest): boolean {
 
 export function proxy(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
+
+  // Never intercept static assets, _next system files, manifest, or media
+  if (
+    pathname.startsWith('/_next/') ||
+    pathname.startsWith('/icons/') ||
+    pathname.startsWith('/uploads/') ||
+    pathname === '/favicon.ico' ||
+    pathname === '/manifest.json' ||
+    pathname === '/sw.js' ||
+    /\.(?:png|jpg|jpeg|gif|svg|ico|webp|woff2?|css|js|map|json)$/i.test(pathname)
+  ) {
+    return NextResponse.next();
+  }
+
   const isApi = pathname.startsWith('/api/');
   const mutating = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
 
@@ -55,14 +69,3 @@ export function proxy(req: NextRequest) {
   return NextResponse.redirect(login);
 }
 
-export const config = {
-  matcher: [
-    // Every API route is checked — including ones ending in .png/.jpg such as
-    // /api/photos/file/<name>.png (private progress photos).
-    '/api/:path*',
-    // Legacy photo files that live under public/uploads are private too.
-    '/uploads/:path*',
-    // Pages, skipping static assets so CSS/JS/icons load on the login page.
-    '/((?!api/|_next/static|_next/image|favicon\\.ico|icons/|manifest\\.json|sw\\.js|.*\\.(?:png|svg|ico|webp|woff2?)$).*)',
-  ],
-};
